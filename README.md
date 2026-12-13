@@ -1,5 +1,7 @@
 # Relay
 
+For repeatable planning and ticket execution in Codex, this repository includes the [Relay tickets skill](.agents/skills/relay-tickets/SKILL.md). Open a fresh Codex chat in this checkout after pulling the skill, then ask Codex to create Relay tickets or work on a selected ticket.
+
 A single-owner project board with a local Codex connection. Start with the dashboard on the computer that holds your Git checkouts. You can try the board without connecting an account or running an agent.
 
 ## First five minutes on Windows
