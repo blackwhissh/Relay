@@ -4,7 +4,7 @@ A single-owner project board with a local Codex connection. Start with the dashb
 
 ## First five minutes on Windows
 
-1. Keep the whole Relay folder together. If using the ZIP, extract it to a private, writable folder. This build requires Python 3.11 or newer. Open **Start Relay.cmd**. The launcher checks for the Python dependencies and installs them in a local virtual environment if needed.
+1. Keep the whole Relay folder together. If using the ZIP, extract it to a private, writable folder. This build requires Python 3.11 or newer. Open **StartRelay.cmd**. The launcher checks for the Python dependencies and installs them in a local virtual environment if needed.
 2. Enter a new passphrase of 12–256 characters twice in the terminal. Input is hidden. Keep the window open. The browser opens at [127.0.0.1:8765](http://127.0.0.1:8765). Sign in with that passphrase. Ctrl+C stops the server.
 3. Choose **Explore the Atlas example** for fictional tickets or **New project** to start with your own work. The example is editable and persists in your board. Its queue is for practice only. Use a short project prefix such as APP.
 4. Open **Plan & cycles** to define a time window. Use **New ticket** to set a due date, acceptance criteria, steps and dependencies. A blocked ticket stays ineligible until the blocking tickets are done and any external blocker text is cleared. The work-type hint uses simple English keywords. You decide the final label.
@@ -14,7 +14,7 @@ A single-owner project board with a local Codex connection. Start with the dashb
 
 The included [MCP](https://developers.openai.com/codex/mcp/) adapter reads and updates the same SQLite file as the web service. MCP is a way for Codex to call tools in a local application. The adapter runs under your operating system account and has direct access to the board. The web passphrase protects browser sessions only.
 
-Open **Connect Codex.cmd** once to register the local server named `relay` in your Codex user configuration. This is optional and requires a current Codex executable on PATH. The launcher leaves an existing server of that name alone. After registration, open a fresh Codex chat on the same host. Try these prompts.
+Open **ConnectCodex.cmd** once to register the local server named `relay` in your Codex user configuration. The launcher looks for the Codex desktop executable and leaves an existing server of that name alone. After registration, open a fresh Codex chat on the same host. Try these prompts.
 
 - “List my Relay projects and tell me what is due next.”
 - “Read APP and turn the login milestone into three tickets with acceptance criteria. Leave any user decisions manual.”
@@ -34,7 +34,7 @@ Remove this registration with `codex.exe mcp remove relay` before moving the fol
 
 ## Running selected tickets
 
-Start with a small ticket in a trusted, clean checkout. Git, a signed-in current Codex CLI and access to the model are required. On Windows this build looks for `codex.exe` to avoid older npm wrappers. Each ticket can consume two Codex sessions. Select **Run queue.cmd** to pick a project, enter the checkout path, choose a job limit and confirm the batch. The computer must be awake. There is no background worker by default.
+Start with a small ticket in a trusted, clean checkout. Git, a signed-in current Codex CLI and access to the model are required. On Windows this build looks for `codex.exe` to avoid older npm wrappers. Each ticket can consume two Codex sessions. Select **RunQueue.cmd** to pick a project, enter the checkout path, choose a job limit and confirm the batch. The computer must be awake. There is no background worker by default.
 
 The runner requires a GitHub origin that matches the project's saved owner/repository. Automatic GitHub polling can stay off. The source is the **current local commit**. Update the checkout to the revision you want before starting. The runner takes tickets in board creation order. Each uses a fresh, separate clone with its origin removed. Independent jobs start from the same source unless you change it. Queue dependent changes only after you integrate their prerequisites.
 
