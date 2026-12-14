@@ -380,7 +380,16 @@ document.addEventListener('keydown',e=>{
 })
 document.addEventListener('click',async e=>{
   const runButton=e.target.closest('button.run-agent')
-  if(runButton){e.preventDefault();e.stopPropagation()}
+  if(runButton){
+    e.preventDefault();e.stopImmediatePropagation()
+    const id=runButton.dataset.act.split(':')[1],t=find(id)
+    if(!t||t.mode!=='Agent')return
+    if(t.ineligible){toast(t.ineligible,true);return}
+    const agent=agentOf(current())
+    if(!confirm(`Run “${t.title}” with ${agent} now? A connected worker may start immediately and use your ${agent} allowance. You can review the result before marking it Done.`))return
+    try{await change('queue',{},id);toast(id+' queued for '+agent);queueView()}catch(error){toast(error.message,true)}
+    return
+  }
   const card=e.target.closest('.ticket[data-ticket]')
   if(card&&!e.target.closest('button,input')){
     e.preventDefault()
@@ -405,19 +414,6 @@ document.addEventListener('click',async e=>{
         await change('move',{status:target,before:''},k)
         lane=states.indexOf(target)
         toast(k+' moved to '+target)
-        break
-      }
-      case 'run':{
-        e.preventDefault()
-        e.stopPropagation()
-        const t=find(k)
-        if(!t||t.mode!=='Agent')break
-        if(t.ineligible){toast(t.ineligible,true);break}
-        const agent=agentOf(p)
-        if(!confirm(`Run “${t.title}” with ${agent} now? A connected worker may start immediately and use your ${agent} allowance. You can review the result before marking it Done.`))break
-        await change('queue',{},k)
-        toast(k+' queued for '+agent)
-        queueView()
         break
       }
       case 'applymode':$('#ticket select[name=mode]').value=k;modeTouched=true;suggest();break
