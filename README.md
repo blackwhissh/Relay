@@ -89,31 +89,31 @@ java -jar target/relay.jar server
 
 Use the private HTTPS URL on **both** devices. This mode requires secure cookies and checks the public-facing hostname for browser writes. Keep the local service on loopback. Keep the private proxy running, avoid public port forwarding or Funnel, and use your own passphrase. The dashboard has no embedded AI chat. Agent chats and the browser operate on the same data through the local adapter.
 
-## Hosted dashboard on Oracle (`relay.karte.ge`)
+## Hosted dashboard on Google Cloud (`relay.karte.ge`)
 
-The always-on web UI can run on the Oracle VM while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
+The always-on web UI runs on a Compute Engine VM (`e2-small`, Frankfurt) while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
 
 ### DNS and firewall
 
-1. Create an **A** record `relay.karte.ge` → the VM public IP (currently `92.5.6.146`). If using Cloudflare, set **DNS only** (grey cloud) so Caddy can issue Let’s Encrypt certificates.
-2. In the OCI VCN security list, allow inbound **TCP 80** and **443** from `0.0.0.0/0` (keep **22** as you already use it). Do not expose port **8765**.
+1. Create an **A** record `relay.karte.ge` → the VM public IP (currently `34.179.150.76`). If using Cloudflare, set **DNS only** (grey cloud) so Caddy can issue Let’s Encrypt certificates.
+2. Allow inbound **TCP 80** and **443** to the VM tags `http-server` / `https-server` (GCP default rules or an equivalent firewall). Keep **22** restricted. Do not expose port **8765**.
 
 ### One-time server setup
 
-From this PC (`ssh karte` → `opc@92.5.8.94`):
+From this PC (`ssh relay-gcp` → `User@34.179.150.76`, key `~/.ssh/google_compute_engine`):
 
 ```bash
 # After the jar exists at /opt/relay/relay.jar (first GitHub deploy or scp)
 bash /opt/relay/deploy/setup-oracle.sh
 sudo systemctl stop relay.service || true
 # Interactive passphrase:
-cd /opt/relay && RELAY_HOST=relay.karte.ge RELAY_DATA=/opt/relay/data java -jar relay.jar server --reset-password
-# Or first boot only: echo 'RELAY_BOOTSTRAP_PASSWORD=your-passphrase' | sudo tee /opt/relay/relay.env && sudo chmod 600 /opt/relay/relay.env
+cd /opt/relay && RELAY_HOST=relay.karte.ge RELAY_DATA=/opt/relay/data /opt/jdk/bin/java -jar relay.jar server --reset-password
+# Or first boot only: echo 'RELAY_BOOTSTRAP_PASSWORD=your-passphrase' | tee /opt/relay/relay.env && chmod 600 /opt/relay/relay.env
 sudo systemctl start relay.service
 # Remove RELAY_BOOTSTRAP_PASSWORD from relay.env after the first successful start.
 ```
 
-Open [https://relay.karte.ge](https://relay.karte.ge) and sign in. The server sets `RELAY_HOST=relay.karte.ge` for Secure `__Host-relay` cookies. The VM must be running (`ssh karte` works) before deploy or setup.
+Open [https://relay.karte.ge](https://relay.karte.ge) and sign in. The server sets `RELAY_HOST=relay.karte.ge` for Secure `__Host-relay` cookies. The VM must be running (`ssh relay-gcp` works) before deploy or setup.
 
 ### CI/CD
 
@@ -122,15 +122,15 @@ GitHub Actions in this repo:
 - **CI** — `mvn verify` on push and pull requests.
 - **Deploy** — on push to `master`/`main`, builds `relay.jar`, copies it to `/opt/relay`, restarts `relay.service`.
 
-Repository secrets required for deploy: `ORACLE_HOST`, `ORACLE_USER`, `ORACLE_SSH_KEY` (private key body). Do not store the web passphrase in GitHub.
+Repository secrets required for deploy: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key body). Do not store the web passphrase in GitHub.
 
 ### MCP against the hosted board
 
 Run **ConnectRemote.cmd** (optional `--replace`, `--codex`, or `--cursor`). It registers MCP as:
 
-`ssh -T karte "RELAY_DATA=/opt/relay/data /opt/jdk/bin/java -jar /opt/relay/relay.jar bridge"`
+`ssh -T relay-gcp "RELAY_DATA=/opt/relay/data /opt/jdk/bin/java -jar /opt/relay/relay.jar bridge"`
 
-Use a fresh chat afterward. Keep RunQueue on a local `StartRelay.cmd` board only; do not point the worker at the Oracle data directory over a network mount.
+Use a fresh chat afterward. Keep RunQueue on a local `StartRelay.cmd` board only; do not point the worker at the hosted data directory over a network mount.
 
 ## Data, recovery and testing
 

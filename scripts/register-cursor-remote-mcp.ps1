@@ -22,7 +22,7 @@ if (Test-Path $McpPath) {
 }
 
 if ($cfg.mcpServers.Contains("relay") -and -not $Replace) {
-  Write-Host "A relay server already exists in Cursor MCP. Run ConnectRemote.cmd --replace to switch to the Oracle bridge."
+  Write-Host "A relay server already exists in Cursor MCP. Run ConnectRemote.cmd --replace to switch to the hosted bridge."
   exit 0
 }
 

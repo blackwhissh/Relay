@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: relay-oracle-deploy
+  group: relay-gcp-deploy
   cancel-in-progress: false
 
 jobs:
@@ -23,26 +23,26 @@ jobs:
         run: mvn -B -DskipTests package
       - name: Configure SSH
         env:
-          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
-          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
-          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
-          test -n "$ORACLE_SSH_KEY"
-          test -n "$ORACLE_HOST"
-          test -n "$ORACLE_USER"
+          test -n "$DEPLOY_SSH_KEY"
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
           mkdir -p ~/.ssh
-          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle.key
-          chmod 600 ~/.ssh/oracle.key
-          printf 'Host relay-oracle\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/oracle.key\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' \
-            "$ORACLE_HOST" "$ORACLE_USER" > ~/.ssh/config
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy.key
+          chmod 600 ~/.ssh/deploy.key
+          printf 'Host relay-deploy\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy.key\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' \
+            "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
       - name: Upload jar and unit files
         run: |
-          ssh relay-oracle 'sudo mkdir -p /opt/relay/deploy /opt/relay/data && sudo chown -R opc:opc /opt/relay'
-          scp target/relay.jar relay-oracle:/opt/relay/relay.jar.new
+          ssh relay-deploy 'sudo mkdir -p /opt/relay/deploy /opt/relay/data && sudo chown -R "$(whoami):$(whoami)" /opt/relay'
+          scp target/relay.jar relay-deploy:/opt/relay/relay.jar.new
           scp deploy/relay.service deploy/Caddyfile.snippet deploy/setup-oracle.sh \
-            relay-oracle:/opt/relay/deploy/
-          ssh relay-oracle 'chmod +x /opt/relay/deploy/setup-oracle.sh && mv /opt/relay/relay.jar.new /opt/relay/relay.jar'
+            relay-deploy:/opt/relay/deploy/
+          ssh relay-deploy 'chmod +x /opt/relay/deploy/setup-oracle.sh && mv /opt/relay/relay.jar.new /opt/relay/relay.jar'
       - name: Install unit and restart
         run: |
-          ssh relay-oracle 'bash /opt/relay/deploy/setup-oracle.sh'
-          ssh relay-oracle 'if [[ -f /opt/relay/data/relay.sqlite ]]; then sudo systemctl restart relay.service && sudo systemctl is-active relay.service; else echo "Jar deployed. Set the passphrase once (see README), then start relay.service."; fi'
+          ssh relay-deploy 'bash /opt/relay/deploy/setup-oracle.sh'
+          ssh relay-deploy 'if [[ -f /opt/relay/data/relay.sqlite ]]; then sudo systemctl restart relay.service && sudo systemctl is-active relay.service; else echo "Jar deployed. Set the passphrase once (see README), then start relay.service."; fi'

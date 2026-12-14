@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 cd /d "%~dp0" || exit /b 1
 
-set "SSH_HOST=karte"
+set "SSH_HOST=relay-gcp"
 set "REPLACE=0"
 set "DO_CODEX=1"
 set "DO_CURSOR=1"
@@ -30,7 +30,7 @@ if "%DO_CURSOR%"=="1" (
   call :cursor
   if errorlevel 1 goto fail
 )
-echo MCP points at the Oracle board via ssh %SSH_HOST%. Open a new chat and ask it to list Relay projects.
+echo MCP points at the hosted board via ssh %SSH_HOST%. Open a new chat and ask it to list Relay projects.
 pause
 exit /b 0
 
@@ -44,7 +44,7 @@ if not exist "%CODEX_EXE%" (
 if "%REPLACE%"=="0" (
   "%CODEX_EXE%" mcp get relay >nul 2>nul
   if not errorlevel 1 (
-    echo Codex already has a relay server. Re-run with --replace to switch to the Oracle bridge.
+    echo Codex already has a relay server. Re-run with --replace to switch to the hosted bridge.
     exit /b 0
   )
 )
