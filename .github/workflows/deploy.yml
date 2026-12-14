@@ -1,0 +1,48 @@
+name: Deploy
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: relay-oracle-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Package
+        run: mvn -B -DskipTests package
+      - name: Configure SSH
+        env:
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+        run: |
+          test -n "$ORACLE_SSH_KEY"
+          test -n "$ORACLE_HOST"
+          test -n "$ORACLE_USER"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle.key
+          chmod 600 ~/.ssh/oracle.key
+          printf 'Host relay-oracle\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/oracle.key\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' \
+            "$ORACLE_HOST" "$ORACLE_USER" > ~/.ssh/config
+      - name: Upload jar and unit files
+        run: |
+          ssh relay-oracle 'sudo mkdir -p /opt/relay/deploy /opt/relay/data && sudo chown -R opc:opc /opt/relay'
+          scp target/relay.jar relay-oracle:/opt/relay/relay.jar.new
+          scp deploy/relay.service deploy/Caddyfile.snippet deploy/setup-oracle.sh \
+            relay-oracle:/opt/relay/deploy/
+          ssh relay-oracle 'chmod +x /opt/relay/deploy/setup-oracle.sh && mv /opt/relay/relay.jar.new /opt/relay/relay.jar'
+      - name: Install unit and restart
+        run: |
+          ssh relay-oracle 'bash /opt/relay/deploy/setup-oracle.sh'
+          ssh relay-oracle 'if [[ -f /opt/relay/data/relay.sqlite ]]; then sudo systemctl restart relay.service && sudo systemctl is-active relay.service; else echo "Jar deployed. Set the passphrase once (see README), then start relay.service."; fi'

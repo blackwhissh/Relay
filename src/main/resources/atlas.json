@@ -1,0 +1,228 @@
+{
+  "key": "AT",
+  "name": "Atlas",
+  "description": "A personal travel journal for saving places, routes and field notes.",
+  "repo": "",
+  "sync": false,
+  "agent": "Codex",
+  "plan": "1. Capture places and notes offline.\n2. Test the map on a phone.\n3. Share a read-only itinerary.",
+  "cycles": [
+    {
+      "name": "Cycle 03",
+      "start": "1999-12-26",
+      "end": "2000-01-08"
+    },
+    {
+      "name": "Cycle 04",
+      "start": "2000-01-09",
+      "end": "2000-01-22"
+    }
+  ],
+  "tickets": [
+    {
+      "title": "Save map pins for offline use",
+      "description": "",
+      "criteria": "Saved markers remain visible after restarting in airplane mode.",
+      "status": "To do",
+      "priority": "High",
+      "mode": "Agent",
+      "blocker": "",
+      "depends": [
+        "AT-2"
+      ],
+      "steps": [
+        {
+          "text": "Store coordinates",
+          "done": false
+        },
+        {
+          "text": "Add offline fallback",
+          "done": false
+        },
+        {
+          "text": "Test without a connection",
+          "done": false
+        }
+      ],
+      "due": "2000-01-02",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-1",
+      "comments": [],
+      "job": ""
+    },
+    {
+      "title": "Cache the last viewed route",
+      "description": "",
+      "criteria": "The last viewed route loads offline with a visible timestamp.",
+      "status": "To do",
+      "priority": "Medium",
+      "mode": "Agent",
+      "blocker": "",
+      "depends": [],
+      "steps": [],
+      "due": "2000-01-04",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-2",
+      "comments": [],
+      "job": ""
+    },
+    {
+      "title": "Export a trip as a PDF",
+      "description": "",
+      "criteria": "A three-day trip exports without clipped text.",
+      "status": "To do",
+      "priority": "Low",
+      "mode": "Agent",
+      "blocker": "",
+      "depends": [],
+      "steps": [
+        {
+          "text": "Create print layout",
+          "done": false
+        },
+        {
+          "text": "Check page breaks",
+          "done": false
+        }
+      ],
+      "due": "2000-01-07",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-3",
+      "comments": [
+        {
+          "text": "Test on a long weekend trip as well.",
+          "at": ""
+        }
+      ],
+      "job": ""
+    },
+    {
+      "title": "Build the trip timeline",
+      "description": "",
+      "criteria": "Entries are ordered by local date, including days across time zones.",
+      "status": "In progress",
+      "priority": "High",
+      "mode": "Agent",
+      "blocker": "",
+      "depends": [],
+      "steps": [
+        {
+          "text": "Group by date",
+          "done": true
+        },
+        {
+          "text": "Display local time",
+          "done": true
+        },
+        {
+          "text": "Handle empty days",
+          "done": false
+        },
+        {
+          "text": "Test long trips",
+          "done": false
+        }
+      ],
+      "due": "2000-01-01",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-4",
+      "comments": [
+        {
+          "text": "Test on a long weekend trip as well.",
+          "at": ""
+        }
+      ],
+      "job": ""
+    },
+    {
+      "title": "Design the place detail sheet",
+      "description": "",
+      "criteria": "The sheet fits a 360 px phone and a desktop screen.",
+      "status": "In progress",
+      "priority": "Medium",
+      "mode": "Manual",
+      "blocker": "Waiting for field photos",
+      "depends": [],
+      "steps": [],
+      "due": "2000-01-03",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-5",
+      "comments": [],
+      "job": ""
+    },
+    {
+      "title": "Fix duplicate journal entries",
+      "description": "",
+      "criteria": "Retrying a save produces exactly one entry.",
+      "status": "Review",
+      "priority": "High",
+      "mode": "Agent",
+      "blocker": "",
+      "depends": [],
+      "steps": [
+        {
+          "text": "Deduplicate by ID",
+          "done": true
+        },
+        {
+          "text": "Add regression test",
+          "done": true
+        }
+      ],
+      "due": "2000-01-02",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-6",
+      "comments": [],
+      "job": ""
+    },
+    {
+      "title": "Set up the journal database",
+      "description": "",
+      "criteria": "An empty journal opens after migration.",
+      "status": "Done",
+      "priority": "Medium",
+      "mode": "Agent",
+      "blocker": "",
+      "depends": [],
+      "steps": [],
+      "due": "1999-12-29",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-7",
+      "comments": [],
+      "job": ""
+    },
+    {
+      "title": "Define the color palette",
+      "description": "",
+      "criteria": "Text meets the chosen contrast target.",
+      "status": "Done",
+      "priority": "Low",
+      "mode": "Manual",
+      "blocker": "",
+      "depends": [],
+      "steps": [],
+      "due": "1999-12-30",
+      "cycle": "Cycle 03",
+      "sha": "",
+      "id": "AT-8",
+      "comments": [],
+      "job": ""
+    }
+  ],
+  "events": [
+    {
+      "at": "",
+      "message": "Example project created"
+    }
+  ],
+  "report": {},
+  "sample": true,
+  "epoch": 0
+}

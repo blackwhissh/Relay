@@ -41,7 +41,8 @@ const progress=list=>list.length?Math.round(list.filter(t=>t.status==='Done').le
 const bar=rows=>`<div class="progress"><b style="width:${progress(rows)}%"></b></div>`
 const find=id=>current()?.tickets.find(t=>t.id===id)
 const current=()=>data?.projects.find(p=>p.key===project)
-let data,project='',tab='board',cycle='',search='',filter='All',selecting=false,selected=new Set(),showFilters=false,lane=0,timer
+const agentOf=p=>p?.agent==='Cursor'?'Cursor':'Codex'
+let data,project='',tab='board',cycle='',search='',filter='All',selecting=false,selected=new Set(),showFilters=false,lane=0,timer,modeTouched=false
 const narrow=matchMedia('(max-width:620px)')
 function toast(message,error=false){
   const n=$('#notice')
@@ -87,7 +88,7 @@ async function change(op,values={},tid='',ids=[]){
 function nav(){
   const q=data.projects.flatMap(p=>p.tickets).filter(queue).length
   return `${cmd('home',icon('grid')+'Projects',!current()?'sel':'')}
-  ${cmd('queue',icon('queue')+'Codex queue<span class="navcount">'+q+'</span>')}
+  ${cmd('queue',icon('queue')+'Agent queue<span class="navcount">'+q+'</span>')}
   <div class="navhead split">My projects ${cmd('new',icon('add'),'square','New project')}</div>
   ${data.projects.map(p=>cmd('go:'+p.key,token(p)+`<span class="ellipsis">${esc(p.name)}</span><span class="navcount">${p.tickets.filter(t=>t.status!=='Done').length}</span>`,p.key===project?'sel':'')).join('')}
   <div class="grow"></div><div class="self row"><span class="avatar">${icon('manual')}</span><div class="grow small strong">Personal<small>Private workspace</small></div>${cmd('logout',icon('signout'),'square','Sign out')}</div>`
@@ -102,12 +103,12 @@ function render(){
 }
 function overview(){
   return `<div class="stack"><h1>My projects</h1><p class="muted">${data.projects.length} projects · ${data.projects.flatMap(p=>p.tickets).filter(t=>t.status!=='Done').length} open tickets</p>
-  <div class="grid">${data.projects.map(p=>cmd('go:'+p.key,`<div class="row">${token(p)}<div class="grow"><h2>${esc(p.name)}</h2><small>${p.sample?'Example project':p.key}</small></div>${icon('arrow')}</div><p class="desc muted">${esc(p.description)}</p><div class="split"><span>${p.tickets.length} tickets</span><span>${progress(p.tickets)}% done</span></div>${bar(p.tickets)}<div class="row wrap">${badge(p.sync?'Sync on':'Sync off',p.sync?'ok':'','git')}${badge(p.advice.length+' alerts',p.advice.length?'amber':'')}</div>`,'box project-card')).join('')}</div>
+  <div class="grid">${data.projects.map(p=>cmd('go:'+p.key,`<div class="row">${token(p)}<div class="grow"><h2>${esc(p.name)}</h2><small>${p.sample?'Example project':p.key}</small></div>${icon('arrow')}</div><p class="desc muted">${esc(p.description)}</p><div class="split"><span>${p.tickets.length} tickets</span><span>${progress(p.tickets)}% done</span></div>${bar(p.tickets)}<div class="row wrap">${badge(agentOf(p),'ai','auto')}${badge(p.sync?'Sync on':'Sync off',p.sync?'ok':'','git')}${badge(p.advice.length+' alerts',p.advice.length?'amber':'')}</div>`,'box project-card')).join('')}</div>
   ${!data.projects.length?`<div class="empty"><h2>Start your first project</h2><p>Give it a name and a short key for ticket IDs. You can connect a repository later.</p>${cmd('new',icon('add')+'New project','primary')}</div>`:''}
   ${!data.projects.some(p=>p.key==='AT')?cmd('sample','Explore the Atlas example','line'):''}</div>`
 }
 function detail(p){
-  return `<div class="row project-head">${token(p)}<div class="grow"><div class="row wrap"><h1>${esc(p.name)}</h1>${p.sample?badge('Example'):''}</div><p class="desc">${esc(p.description)}</p></div>
+  return `<div class="row project-head">${token(p)}<div class="grow"><div class="row wrap"><h1>${esc(p.name)}</h1>${p.sample?badge('Example'):''}${badge(agentOf(p),'ai','auto')}</div><p class="desc">${esc(p.description)}</p></div>
   <div class="row">${cmd('settings',icon('git')+'GitHub <span class="dot '+(p.sync?'on':'')+'"></span>'+(p.sync?'On':'Off'),'line repo','GitHub sync settings')}${cmd('settings',icon('settings'),'square line','Edit project')}</div></div>
   <nav class="tabs row">${[['board','Board'],['plan','Plan & cycles'],['pulse','Reviews']].map(([k,label])=>cmd('tab:'+k,icon(k)+label+(k==='pulse'&&p.advice.length?' <small>'+p.advice.length+'</small>':''),tab===k?'chosen':'')).join('')}</nav>
   ${tab==='plan'?planning(p):tab==='pulse'?review(p):boardView(p)}`
@@ -118,40 +119,143 @@ function boardView(p){
   const blocked=rows.filter(t=>t.blockedBy.length&&t.status!=='Done').length
   return `<div class="summary"><div class="row"><span class="cycle-icon">${icon('cycle')}</span><div><h3>${esc(c?.name||'Project progress')}</h3><small>${c?date(c.start)+' – '+date(c.end):'All tickets'}</small></div></div>
   <div class="grow"><div class="split small"><span>${rows.filter(t=>t.status==='Done').length} of ${rows.length} completed</span><b>${progress(rows)}%</b></div>${bar(rows)}</div>
-  <div class="stat ${blocked?'alert':''}"><b>${blocked}</b><small>Blocked</small></div><div class="stat"><b>${rows.filter(t=>!t.ineligible).length}</b><small>Codex ready</small></div></div>
+  <div class="stat ${blocked?'alert':''}"><b>${blocked}</b><small>Blocked</small></div><div class="stat"><b>${rows.filter(t=>!t.ineligible).length}</b><small>Agent ready</small></div></div>
   <div class="row tools"><label class="search row">${icon('search')}<input id="search" aria-label="Search tickets" placeholder="Search tickets" value="${esc(search)}"><kbd>/</kbd></label><div class="grow"></div>
   <select id="cycle" class="cyclesel" aria-label="Filter by cycle"><option value="">All cycles</option>${options(p.cycles.map(c=>c.name),cycle)}</select>
   ${cmd('filters',icon('filter')+(filter==='All'?'Filter':esc(filter)),'line filterbutton '+(filter!=='All'||showFilters?'sel':''),'Filter tickets')}
   ${cmd('select',icon('select')+(selecting?'Cancel':'Select tickets'),selecting?'sel':'line')}</div>
-  ${showFilters?`<div class="filters">${['All','Codex ready','Manual','Blocked','Due soon','Queued'].map(x=>cmd('filter:'+x,x,'filter '+(x===filter?'sel':''))).join('')}</div>`:''}
+  ${showFilters?`<div class="filters">${['All','Agent ready','Manual','Blocked','Due soon','Queued'].map(x=>cmd('filter:'+x,x,'filter '+(x===filter?'sel':''))).join('')}</div>`:''}
   <div id="cards"></div><div id="selection"></div>`
 }
 function matches(t){
   if(cycle&&t.cycle!==cycle)return false
   if(![t.id,t.title,t.description,t.criteria,t.blocker].join(' ').toLowerCase().includes(search.toLowerCase()))return false
-  return ({'All':true,'Codex ready':!t.ineligible,'Manual':t.mode==='Manual','Blocked':t.blockedBy.length>0&&t.status!=='Done','Due soon':t.due&&Date.parse(t.due)-Date.parse(data.today)<=172800000&&t.status!=='Done','Queued':queue(t)})[filter]
+  return ({'All':true,'Agent ready':!t.ineligible,'Manual':t.mode==='Manual','Blocked':t.blockedBy.length>0&&t.status!=='Done','Due soon':t.due&&Date.parse(t.due)-Date.parse(data.today)<=172800000&&t.status!=='Done','Queued':queue(t)})[filter]
 }
 function card(p,t){
   const late=t.due<data.today&&t.status!=='Done',due=t.due===data.today
   const priority=['Low','Medium','High'].indexOf(t.priority)
   const check=p.report.checks?.[t.sha]
-  return `<article class="ticket ${selected.has(t.id)?'picked':''}" data-act="edit:${t.id}" role="button" tabindex="0" aria-label="${esc(t.id+' '+t.title)}">
-  <div class="split id"><span class="row">${selecting?`<input type="checkbox" aria-label="Select ${t.id}" ${selected.has(t.id)?'checked':''} ${t.ineligible?'disabled':''}>`:''}${t.id}</span>
+  const movable=!selecting&&!queue(t)
+  return `<article ${movable?'data-movable aria-description="Drag to move or use Alt and arrow keys"':''} data-id="${t.id}" class="ticket ${selected.has(t.id)?'picked':''}" data-act="edit:${t.id}" role="button" tabindex="0" aria-label="${esc(t.id+' '+t.title)}">
+  <div class="split id"><span class="row">${movable?'<span class="grip" aria-hidden="true" title="Drag to move · Alt + arrow keys">⠿</span>':''}${selecting?`<input type="checkbox" aria-label="Select ${t.id}" ${selected.has(t.id)?'checked':''} ${t.ineligible?'disabled':''}>`:''}${t.id}</span>
   <span class="priority ${t.priority}" title="${t.priority} priority"><svg width="16" height="15" viewBox="0 0 16 15" fill="currentColor">${[0,1,2].map(n=>`<rect x="${2+5*n}" y="${10-4*n}" width="3" height="${4+4*n}" rx="1" opacity="${priority>=n?1:.23}"/>`).join('')}</svg></span></div>
-  <h3>${esc(t.title)}</h3><div class="row wrap tags">${t.mode==='Codex'?badge('Codex','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
+  <h3>${esc(t.title)}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
   ${selecting&&t.ineligible?`<small>${esc(t.ineligible)}</small>`:''}
   <div class="cardbottom split"><span class="row ${late?'late':due?'today':''}">${icon('calendar')}${due?'Today':date(t.due)||'No date'}</span><div class="row">${t.steps.length?`<span class="row">${icon('steps')}${t.steps.filter(s=>s.done).length}/${t.steps.length}</span>`:''}${t.comments.length?`<span class="row">${icon('comment')}${t.comments.length}</span>`:''}</div></div></article>`
 }
 function cards(){
   if(!$('#cards'))return
   const p=current(),rows=p.tickets.filter(matches)
+  const rank=new Map((p.boardOrder||[]).map((id,i)=>[id,i]))
+  rows.sort((a,b)=>(rank.get(a.id)??rank.size)-(rank.get(b.id)??rank.size))
   const by=states.map(s=>rows.filter(t=>t.status===s))
   $('#cards').innerHTML=`<div class="mobile-tabs">${states.map((s,i)=>cmd('lane:'+i,s+' <span>'+by[i].length+'</span>',i===lane?'sel':'')).join('')}</div>
-  <div class="board">${by.map((tickets,i)=>`<section class="lane" ${narrow.matches&&i!==lane?'hidden':''}><div class="laneHead">${phase(i)}${states[i]} <small>${tickets.length}</small>${cmd('ticket:'+i,icon('add'),'square','Add ticket to '+states[i])}</div>
+  <div class="board">${by.map((tickets,i)=>`<section data-lane="${i}" class="lane" ${narrow.matches&&i!==lane?'hidden':''}><div class="laneHead">${phase(i)}${states[i]} <small>${tickets.length}</small>${cmd('ticket:'+i,icon('add'),'square','Add ticket to '+states[i])}</div>
   ${tickets.map(t=>card(p,t)).join('')}${cmd('ticket:'+i,icon('add')+'Add ticket','add-card')}</section>`).join('')}</div>`
-  $('#selection').innerHTML=selecting?`<div class="selection split"><span>${selected.size} selected</span>${cmd('ready','Select ready')}<button class="primary" data-act="enqueue" ${!selected.size?'disabled':''}>${icon('auto')} Queue for Codex</button></div>`:''
+  const agent=agentOf(p)
+  $('#selection').innerHTML=selecting?`<div class="selection split"><span>${selected.size} selected</span>${cmd('ready','Select ready')}<button class="primary" data-act="enqueue" ${!selected.size?'disabled':''}>${icon('auto')} Queue for ${esc(agent)}</button></div>`:''
 }
-narrow.onchange=()=>cards()
+let drag=null,moving=false
+narrow.onchange=()=>{endDrag();cards()}
+
+async function moveCard(card,index,before=''){
+  const source=card.closest('.lane')
+  if(moving||!card.isConnected||(+source.dataset.lane===index&&(card.nextElementSibling?.dataset.id||'')===before))return
+  moving=true
+  const key=project,tid=card.dataset.id
+  try{
+    const next=await request('change',{op:'move',key,tid,version:data.version,values:{status:states[index],before}})
+    if(!data||next.version<data.version)return
+    data=next
+    if(project===key)lane=index
+    render()
+    if(project===key)document.querySelector(`.ticket[data-id="${tid}"]`)?.focus()
+    toast(tid+' moved · '+states[index])
+  }catch(error){toast(error.message,true)}
+  finally{moving=false}
+}
+
+function clearDrop(){
+  document.querySelectorAll('.drop-target,.drop-before').forEach(el=>el.classList.remove('drop-target','drop-before'))
+}
+function dropPosition(x,y){
+  clearDrop()
+  const target=document.elementFromPoint(x,y)?.closest('.lane,.mobile-tabs button')
+  if(!target)return
+  target.classList.add('drop-target')
+  if(!target.matches('.lane'))return {index:Number(target.dataset.act.split(':')[1])}
+  const before=[...target.querySelectorAll('.ticket')].find(card=>{
+    const rect=card.getBoundingClientRect()
+    return card!==drag.card&&y<rect.top+rect.height/2
+  })
+  const marker=before||target.querySelector('.add-card')
+  marker.classList.add('drop-before')
+  return {index:Number(target.dataset.lane),before:before?.dataset.id}
+}
+function trackDrag(){
+  const {x,y,ghost}=drag
+  ghost.style.transform=`translate(${Math.min(x+12,innerWidth-ghost.offsetWidth-6)}px,${Math.min(y+14,innerHeight-ghost.offsetHeight-6)}px)`
+  const step=y<50?-10:y>innerHeight-50?10:0
+  if(step)window.scrollBy(0,step)
+  dropPosition(x,y)
+  drag.frame=step?requestAnimationFrame(trackDrag):null
+}
+function endDrag(){
+  if(!drag)return
+  cancelAnimationFrame(drag.frame)
+  drag.ghost?.remove()
+  drag.card.classList.remove('drag-source')
+  document.body.classList.remove('dragging')
+  clearDrop()
+  if(document.body.hasPointerCapture(drag.id))document.body.releasePointerCapture(drag.id)
+  drag=null
+}
+document.addEventListener('pointerdown',e=>{
+  const card=e.target.closest('.ticket[data-movable]')
+  if(!card||moving||drag||!e.isPrimary||e.button!==0)return
+  if(e.pointerType!=='mouse'&&!e.target.closest('.grip'))return
+  drag={id:e.pointerId,card,x:e.clientX,y:e.clientY}
+  card.setPointerCapture(e.pointerId)
+})
+document.addEventListener('pointermove',e=>{
+  if(drag?.id!==e.pointerId)return
+  if(!drag.ghost){
+    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return
+    document.body.setPointerCapture(e.pointerId)
+    drag.ghost=document.createElement('div')
+    drag.ghost.className='drag-preview'
+    drag.ghost.textContent=drag.card.dataset.id+' · '+drag.card.querySelector('h3').textContent
+    document.body.append(drag.ghost)
+    drag.card.classList.add('drag-source')
+    document.body.classList.add('dragging')
+  }
+  drag.x=e.clientX;drag.y=e.clientY
+  if(!drag.frame)drag.frame=requestAnimationFrame(trackDrag)
+})
+document.addEventListener('pointerup',e=>{
+  if(drag?.id!==e.pointerId)return
+  const {card,ghost}=drag
+  const position=ghost&&dropPosition(e.clientX,e.clientY)
+  endDrag()
+  if(position)moveCard(card,position.index,position.before)
+})
+document.addEventListener('pointercancel',e=>{if(drag?.id===e.pointerId)endDrag()})
+window.addEventListener('blur',endDrag)
+document.addEventListener('keydown',e=>{
+  if(drag){
+    if(e.key==='Escape')endDrag()
+    e.preventDefault();e.stopImmediatePropagation();return
+  }
+  const card=e.target.closest('.ticket[data-movable]')
+  if(!card||!e.altKey||!e.key.startsWith('Arrow'))return
+  e.preventDefault()
+  const i=Number(card.closest('.lane').dataset.lane)
+  if(e.key==='ArrowLeft'&&i>0)moveCard(card,i-1)
+  if(e.key==='ArrowRight'&&i<states.length-1)moveCard(card,i+1)
+  if(e.key==='ArrowUp'&&card.previousElementSibling.dataset.id)moveCard(card,i,card.previousElementSibling.dataset.id)
+  if(e.key==='ArrowDown'&&card.nextElementSibling.dataset.id)moveCard(card,i,card.nextElementSibling.nextElementSibling.dataset.id)
+})
 
 function planning(p){
   return `<div class="grid"><section class="box stack"><div class="split"><h2>Project plan</h2>${cmd('settings','Edit','line')}</div><p>${esc(p.plan||'Describe the goal and milestones in project settings.')}</p></section>
@@ -174,6 +278,8 @@ function projectForm(p={}){
   ${field('Ticket prefix','key',p.key,'required maxlength="8" minlength="2" placeholder="APP" '+(p.key?'readonly':''))}
   ${area('Description','description',p.description,'maxlength="2000" placeholder="What are you building?"')}
   ${area('Project plan','plan',p.plan,'maxlength="6000" rows="4" placeholder="List milestones or next steps"')}
+  ${pick('Preferred agent','agent',['Codex','Cursor'],agentOf(p))}
+  <div class="footnote">Codex and Cursor share the same board through MCP. This preference picks which tool runs queued work and how the queue is labeled.</div>
   <div class="divider stack">${field('GitHub repository','repo',p.repo,'placeholder="owner/repository"')}
   <label class="check"><input type="checkbox" name="sync" ${p.sync?'checked':''}>Enable hourly GitHub sync</label>
   <div class="footnote">Relay reads recent commits and checks while the app runs. Changing repositories clears linked commit IDs. Private repositories need a server token.</div></div>
@@ -183,19 +289,20 @@ function step(s={}){
   return `<div class="row"><input type="checkbox" aria-label="Step complete" ${s.done?'checked':''}><input aria-label="Step" maxlength="300" placeholder="Describe this step" value="${esc(s.text)}">${cmd('remove',icon('close'),'square','Remove step')}</div>`
 }
 function ticketForm(t={},index=0){
-  const p=current(), locked=queue(t), ci=p.report.checks?.[t.sha]
+  const p=current(), locked=queue(t), ci=p.report.checks?.[t.sha], agent=agentOf(p)
   const deps=p.tickets.filter(x=>x.id!==t.id&&(x.status!=='Done'||t.depends?.includes(x.id)))
-  show(t.id||'New ticket',`${locked?`<div class="note split">${t.job==='queued'?'Waiting for a Codex worker.':'Codex is working on this ticket.'}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div>`:''}
+  modeTouched=!!t.id
+  show(t.id||'New ticket',`${locked?`<div class="note split">${t.job==='queued'?`Waiting for a ${agent} worker.`:`${agent} is working on this ticket.`}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div>`:''}
   ${t.result?`<div class="note pre">Last run · ${esc(t.result.state)}\n${esc(t.result.note)}</div>`:''}
   <form id="ticket" class="stack" data-tid="${t.id||''}"><fieldset class="stack" style="border:0;margin:0;padding:0;min-width:0" ${locked?'disabled':''}>
   ${field('Title','title',t.title,'required maxlength="150" placeholder="What needs to change?"')}
   ${area('Description','description',t.description,'maxlength="4000" placeholder="Context and scope"')}
   <div class="fields">${pick('Status','status',states,t.status||states[index])}${pick('Priority','priority',['High','Medium','Low'],t.priority||'Medium')}
-  ${pick('Work type','mode',['Manual','Codex'],t.mode||'Manual')}${field('Due date','due',t.due||'','type="date"')}
+  ${pick('Work type','mode',['Manual','Agent'],t.mode||'Manual')}${field('Due date','due',t.due||'','type="date"')}
   ${pick('Cycle','cycle',['',...p.cycles.map(c=>c.name)],t.cycle??(cycle||p.cycles.find(c=>c.start<=data.today&&c.end>=data.today)?.name||''))}
   ${field('External blocker','blocker',t.blocker,'maxlength="350" placeholder="None"')}</div>
   ${deps.length?`<details ${t.depends?.length?'open':''}><summary>Blocked by other tickets (${t.depends?.length||0})</summary><div class="checklist">${deps.map(x=>`<label class="check"><input type="checkbox" name="depends" value="${x.id}" ${t.depends?.includes(x.id)?'checked':''}>${esc(x.id+' · '+x.title)}</label>`).join('')}</div></details>`:''}
-  ${area('Acceptance criteria','criteria',t.criteria,'maxlength="3000" placeholder="What must pass? Required to queue for Codex."')}
+  ${area('Acceptance criteria','criteria',t.criteria,'maxlength="3000" placeholder="What must pass? Required to queue for '+agent+'."')}
   ${locked?'':'<div id="suggest" class="footnote"></div>'}
   <div><div class="split"><h3>Steps</h3>${cmd('step',icon('add')+'Add step')}</div><div class="steps">${(t.steps||[]).map(step).join('')}</div></div>
   ${p.repo?field('GitHub commit SHA '+(ci?' · '+esc(ci):''),'sha',t.sha,'pattern="[0-9a-f]{40}" placeholder="Optional full 40-character hash"'):''}
@@ -203,21 +310,25 @@ function ticketForm(t={},index=0){
   ${t.id?`<div class="divider stack"><h3>Comments · ${t.comments.length}</h3>${t.comments.map(c=>`<div class="comment"><small>You · ${when(c.at)}</small><p>${esc(c.text)}</p></div>`).join('')}<form id="comment" data-tid="${t.id}" class="stack">${area('Add comment','text','','required maxlength="2000"')}<button class="line">Add comment</button></form></div>`:''}`)
   suggest()
 }
+function suggestedMode(f){
+  const text=f.get('title')+' '+f.get('description')+' '+f.get('criteria')+' '+f.get('blocker')
+  const sensitive=/\b(deploy|publish|merge|production|credentials?|invoice|pay|approve|call|interview|decide|choose|legal|customer|send|delete|rotate|permission|secret|password)\b/i.test(text)
+  const code=/\b(implement|add|test|fix|improve|refactor|write|update|cache|build|create|export|validate|document|debug|rename|remove|render|migrate|support|integrate|parse)\b/i.test(text)
+  return code&&!sensitive&&f.get('criteria').trim()?'Agent':'Manual'
+}
 function suggest(){
   const form=$('#ticket'),tip=$('#suggest')
   if(!tip||!form)return
-  const f=new FormData(form),text=f.get('title')+' '+f.get('description')
+  const f=new FormData(form)
   const waiting=f.get('blocker').trim()||f.getAll('depends').some(id=>find(id)?.status!=='Done')
-  const sensitive=/\b(deploy|publish|merge|production|credentials?|invoice|pay|approve|call|interview|decide|choose|legal|customer|send|delete|rotate|permission|secret|password)\b/i.test(text)
-  const code=/\b(implement|add|test|fix|improve|refactor|write|update|cache|build|create|export|validate|document|debug|rename|remove|render|migrate|support|integrate|parse)\b/i.test(text)
-  const mode=code&&!sensitive&&f.get('criteria').trim()?'Codex':'Manual'
-  const reason=waiting?'Resolve the blockers before starting.':sensitive?'The scope may involve external actions or a decision.':!f.get('criteria').trim()?'Add a testable outcome to assess readiness.':code?'This looks like a scoped code change.':'Confirm the scope before delegating.'
-  tip.innerHTML=badge('Suggested · '+mode,mode==='Codex'?'purple':'')+' '+esc(reason)+(f.get('mode')!==mode?cmd('applymode:'+mode,'Use '+mode,'small'):'')
+  const mode=suggestedMode(f)
+  const reason=waiting?'Resolve the blockers before starting.':mode==='Manual'&&/\b(deploy|publish|merge|production|credentials?|invoice|pay|approve|call|interview|decide|choose|legal|customer|send|delete|rotate|permission|secret|password)\b/i.test(f.get('title')+' '+f.get('description'))?'The scope may involve external actions or a decision.':!f.get('criteria').trim()?'Add a testable outcome to assess readiness.':mode==='Agent'?'This looks like a scoped code change.':'Confirm the scope before delegating.'
+  tip.innerHTML=badge('Suggested · '+mode,mode==='Agent'?'purple':'')+' '+esc(reason)+(f.get('mode')!==mode?cmd('applymode:'+mode,'Use '+mode,'small'):'')
 }
 function queueView(){
   const rows=data.projects.flatMap(p=>p.tickets.filter(queue).map(t=>[p,t]))
-  show('Codex queue',`<div class="note">Queued tickets wait for a worker or a request in a connected Codex chat. You can also copy the brief and paste it into Codex in the correct repository.</div>
-  ${rows.map(([p,t])=>`<div class="queuebox stack"><div class="split"><small>${esc(p.name)} · ${t.id}</small>${badge(t.job,'purple')}</div><h3>${esc(t.title)}</h3><p class="pre">${esc(t.criteria)}</p><div class="split">${cmd('copy:'+t.id,'Copy brief','primary')}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div></div>`).join('')||'<p class="muted">No tickets are waiting. Use Select tickets on a board to queue work.</p>'}`)
+  show('Agent queue',`<div class="note">Queued tickets wait for a worker or a request in a connected agent chat for that project’s preferred tool. You can also copy the brief and paste it into Codex or Cursor in the correct repository.</div>
+  ${rows.map(([p,t])=>`<div class="queuebox stack"><div class="split"><small>${esc(p.name)} · ${t.id} · ${esc(agentOf(p))}</small>${badge(t.job,'purple')}</div><h3>${esc(t.title)}</h3><p class="pre">${esc(t.criteria)}</p><div class="split">${cmd('copy:'+t.id,'Copy brief','primary')}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div></div>`).join('')||'<p class="muted">No tickets are waiting. Use Select tickets on a board to queue work.</p>'}`)
 }
 function ticketData(form,f){
   const obj=Object.fromEntries(f)
@@ -243,6 +354,7 @@ document.addEventListener('submit',async e=>{
     if(form.id==='cycle'){await change('cycle',v);toast('Cycle added')}
     if(form.id==='ticket'){
       const patch=ticketData(form,f)
+      if(!tid&&!modeTouched)patch.mode=suggestedMode(f)
       lane=states.indexOf(v.status)
       if(!tid){filter='All';search='';cycle=patch.cycle===cycle?cycle:''}
       await change('ticket',patch,tid);toast(tid?'Ticket saved':'Ticket created')
@@ -256,7 +368,10 @@ document.addEventListener('submit',async e=>{
 })
 document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;cards()}})
 document.addEventListener('input',e=>{if(e.target.closest('#ticket'))suggest()})
-document.addEventListener('change',e=>{if(e.target.id==='cycle'){cycle=e.target.value;cards()}})
+document.addEventListener('change',e=>{
+  if(e.target.id==='cycle'){cycle=e.target.value;cards()}
+  if(e.target.matches('#ticket select[name=mode]')){modeTouched=true;suggest()}
+})
 document.addEventListener('keydown',e=>{
   if(e.target.classList.contains('ticket')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}
   if(e.key==='/'&&!modal.open&&!['INPUT','TEXTAREA'].includes(e.target.tagName)&&$('#search')){e.preventDefault();$('#search').focus()}
@@ -267,7 +382,7 @@ document.addEventListener('click',async e=>{
   const [a,k]=el.dataset.act.split(':'),p=current()
   try{
     switch(a){
-      case 'applymode':$('#ticket select[name=mode]').value=k;suggest();break
+      case 'applymode':$('#ticket select[name=mode]').value=k;modeTouched=true;suggest();break
       case 'home':choose('');break
       case 'go':choose(k);break
       case 'close':closeModal();break
@@ -295,7 +410,10 @@ document.addEventListener('click',async e=>{
         cards();break
       case 'enqueue':
         if(p.sample)toast('Example tickets are for planning only. Use a real project to run code.')
-        if(selected.size)show('Queue for Codex',`<p>${p.sample?'This is a practice queue. Workers ignore example projects.':'A connected worker may start this batch immediately and use your Codex allowance. Each job requires your review.'}</p>${[...selected].map(id=>`<div class="queuebox"><small>${id}</small><h3>${esc(find(id).title)}</h3><p class="pre">${esc(find(id).criteria)}</p></div>`).join('')}${cmd('confirm','Queue '+selected.size+(selected.size===1?' ticket':' tickets'),'primary')}`)
+        if(selected.size){
+          const agent=agentOf(p)
+          show('Queue for '+agent,`<p>${p.sample?'This is a practice queue. Workers ignore example projects.':`A connected worker may start this batch immediately and use your ${agent} allowance. Each job requires your review.`}</p>${[...selected].map(id=>`<div class="queuebox"><small>${id}</small><h3>${esc(find(id).title)}</h3><p class="pre">${esc(find(id).criteria)}</p></div>`).join('')}${cmd('confirm','Queue '+selected.size+(selected.size===1?' ticket':' tickets'),'primary')}`)
+        }
         break
       case 'confirm':await change('queue',{},'',[...selected]);selected.clear();selecting=false;render();queueView();break
       case 'cancel':{
@@ -310,11 +428,11 @@ document.addEventListener('click',async e=>{
   }catch(e){toast(e.message,true)}
 })
 setInterval(async()=>{
-  if(!data||modal.open||selecting||document.hidden||['INPUT','SELECT'].includes(document.activeElement.tagName))return
+  if(drag||moving||!data||modal.open||selecting||document.hidden||['INPUT','SELECT'].includes(document.activeElement.tagName))return
   const version=data.version
   try{
     const next=await request('board')
-    if(!modal.open&&data?.version===version&&(next.version>version||next.today!==data.today)){data=next;render()}
+    if(!drag&&!moving&&!modal.open&&data?.version===version&&(next.version>version||next.today!==data.today)){data=next;render()}
   }catch{}
 },15000)
 start().catch(e=>{if(!$('#login')){login();toast(e.message,true)}})

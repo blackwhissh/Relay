@@ -1,58 +1,71 @@
 # Relay
 
-For repeatable planning and ticket execution in Codex, this repository includes the [Relay tickets skill](.agents/skills/relay-tickets/SKILL.md). Open a fresh Codex chat in this checkout after pulling the skill, then ask Codex to create Relay tickets or work on a selected ticket.
+For repeatable planning and ticket execution with Codex or Cursor, this repository includes the [Relay tickets skill](.agents/skills/relay-tickets/SKILL.md). Open a fresh agent chat in this checkout after pulling the skill, then ask it to create Relay tickets or work on a selected ticket.
 
-A single-owner project board with a local Codex connection. Start with the dashboard on the computer that holds your Git checkouts. You can try the board without connecting an account or running an agent.
+A single-owner project board with a local MCP connection. Each project has a preferred agent (Codex or Cursor). Start with the dashboard on the computer that holds your Git checkouts. You can try the board without connecting an account or running an agent.
+
+## Upgrading from Python
+
+Stop the old dashboard, workers and MCP clients and back up the private data folder. Build with `mvn verify` in the same folder and run `ConnectCodex.cmd --replace` once if the existing `relay` registration points to the old bridge. This replaces that named registration. Restart Codex and open **StartRelay.cmd**. The Java service reads the existing SQLite board, scrypt passphrase and unexpired sessions directly. Use the same `RELAY_DATA`, `RELAY_TZ` and `RELAY_HOST` settings as before. No data conversion or Python installation is required.
+
 
 ## First five minutes on Windows
 
-1. Keep the whole Relay folder together. If using the ZIP, extract it to a private, writable folder. This build requires Python 3.11 or newer. Open **StartRelay.cmd**. The launcher checks for the Python dependencies and installs them in a local virtual environment if needed.
-2. Enter a new passphrase of 12–256 characters twice in the terminal. Input is hidden. Keep the window open. The browser opens at [127.0.0.1:8765](http://127.0.0.1:8765). Sign in with that passphrase. Ctrl+C stops the server.
-3. Choose **Explore the Atlas example** for fictional tickets or **New project** to start with your own work. The example is editable and persists in your board. Its queue is for practice only. Use a short project prefix such as APP.
-4. Open **Plan & cycles** to define a time window. Use **New ticket** to set a due date, acceptance criteria, steps and dependencies. A blocked ticket stays ineligible until the blocking tickets are done and any external blocker text is cleared. The work-type hint uses simple English keywords. You decide the final label.
-5. Use **Select tickets → Select ready** or pick individual tickets. Review the titles and criteria, then queue them. Only unblocked To do tickets marked Codex with acceptance criteria qualify. The server validates the entire selection. The menu on a phone opens the same project list and queue.
+1. Install JDK 21 and Maven 3.9 and put `java` and `mvn` on your PATH. Open **StartRelay.cmd** in the Relay folder. The launchers build `target/relay.jar` if missing. The first build may need internet access. After source updates, stop Relay and its MCP clients and run `mvn clean verify` to rebuild.
+2. On first setup, enter a new passphrase of 12–256 characters twice in the terminal. Input is hidden. Keep the window open. The browser opens at [127.0.0.1:8765](http://127.0.0.1:8765). Sign in with that passphrase. Ctrl+C stops the server.
+3. Choose **Explore the Atlas example** for fictional tickets or **New project** to start with your own work. In project settings, set **Preferred agent** to Codex or Cursor. The example is editable and persists in your board. Its queue is for practice only. Use a short project prefix such as APP.
+4. Open **Plan & cycles** to define a time window. Use **New ticket** to set a due date, acceptance criteria, steps and dependencies. Work type is **Manual** or **Agent**. The form and MCP create path suggest Agent for scoped code work with criteria; you can change it anytime. A blocked ticket stays ineligible until the blocking tickets are done and any external blocker text is cleared.
+5. Use **Select tickets → Select ready** or pick individual tickets. Review the titles and criteria, then queue them. Only unblocked To do tickets marked Agent with acceptance criteria qualify. The server validates the entire selection. The menu on a phone opens the same project list and queue.
 
-## Working from Codex
+## Preferred agent and work type
 
-The included [MCP](https://developers.openai.com/codex/mcp/) adapter reads and updates the same SQLite file as the web service. MCP is a way for Codex to call tools in a local application. The adapter runs under your operating system account and has direct access to the board. The web passphrase protects browser sessions only.
+- **Preferred agent** is a project setting: Codex or Cursor. Change it whenever you want the other tool to own queued runs and queue labels. Both tools can still talk to the same board through MCP.
+- **Work type** is per ticket: Manual or Agent. Plan generation and new tickets should classify it. Omitting `mode` on create lets the server classify from title, description and criteria. An explicit `mode` always wins. Legacy ticket values of `Codex` are treated as Agent.
 
-Open **ConnectCodex.cmd** once to register the local server named `relay` in your Codex user configuration. The launcher looks for the Codex desktop executable and leaves an existing server of that name alone. After registration, open a fresh Codex chat on the same host. Try these prompts.
+## Working from Codex or Cursor
+
+The included MCP adapter reads and updates the same SQLite file as the web service. The adapter runs under your operating system account and has direct access to the board. The web passphrase protects browser sessions only.
+
+- **Codex:** open **ConnectCodex.cmd** once to register the local server named `relay`. The launcher looks for the Codex desktop executable and leaves an existing server of that name alone.
+- **Cursor:** open **ConnectCursor.cmd** once to write the same bridge into `%USERPROFILE%\.cursor\mcp.json`. Use `--replace` to overwrite an existing `relay` entry.
+
+After registration, open a fresh chat on the same host. Try these prompts.
 
 - “List my Relay projects and tell me what is due next.”
 - “Read APP and turn the login milestone into three tickets with acceptance criteria. Leave any user decisions manual.”
 - “Show me the changes needed to unblock APP-2.”
 - “In this checkout, pick up queued APP-3. Verify the repository, release the job from the queue, set In progress, implement it and run tests. Add a comment with the result and move it to Review.”
 
-The seven tools can read the board, create a project, create or update tickets, add a cycle or comment, enqueue work and cancel waiting jobs. Use the dashboard for repository settings. The adapter uses the board version to reject stale writes. If the board changed, read it again before editing. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
+The seven tools can read the board, create a project, create or update tickets, add a cycle or comment, enqueue work and cancel waiting jobs. Use the dashboard for repository settings and preferred agent. The adapter uses the board version to reject stale writes. If the board changed, read it again before editing. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
 
-To register manually, use this command from the Relay folder with a compatible Python environment active. Replace `python` with its absolute path if needed.
+To register Codex manually, build with `mvn verify` and run the following from the Relay folder. The absolute root lets Codex use this workspace from any working directory.
 
 ```powershell
-codex.exe mcp add relay -- python -B "$PWD\bridge.py"
+codex.exe mcp add relay -- (Get-Command java.exe).Source "-Drelay.root=$PWD" -jar "$PWD\target\relay.jar" bridge
 codex.exe mcp get relay
 ```
 
-Remove this registration with `codex.exe mcp remove relay` before moving the folder. The source and board remain intact.
+Remove this registration with `codex.exe mcp remove relay` before moving the folder. For Cursor, delete the `relay` entry from `.cursor/mcp.json`. The source and board remain intact.
 
 ## Running selected tickets
 
-Start with a small ticket in a trusted, clean checkout. Git, a signed-in current Codex CLI and access to the model are required. On Windows this build looks for `codex.exe` to avoid older npm wrappers. Each ticket can consume two Codex sessions. Select **RunQueue.cmd** to pick a project, enter the checkout path, choose a job limit and confirm the batch. The computer must be awake. There is no background worker by default.
+Start with a small ticket in a trusted, clean checkout. Git and a signed-in CLI for the project’s preferred agent are required. Codex projects use `codex.exe` (set `CODEX_EXE` if needed). Cursor projects use the Cursor Agent CLI (`agent`, or set `CURSOR_EXE`). Each ticket can consume two agent sessions. Select **RunQueue.cmd** to pick a project, enter the checkout path, choose a job limit and confirm the batch. The computer must be awake. There is no background worker by default.
 
 The runner requires a GitHub origin that matches the project's saved owner/repository. Automatic GitHub polling can stay off. The source is the **current local commit**. Update the checkout to the revision you want before starting. The runner takes tickets in board creation order. Each uses a fresh, separate clone with its origin removed. Independent jobs start from the same source unless you change it. Queue dependent changes only after you integrate their prerequisites.
 
 Each job requests an implementation with workspace-write sandboxing and then an independent read-only review against the acceptance criteria. The reviewer must report running tests and supply evidence for a pass. It can miss bugs, and some tests need write access or dependencies that are absent in a clean clone. A missing result or inconclusive verdict does not pass. Review the change and run your normal CI before accepting. A worker never marks a ticket Done or automatically pushes, merges or deploys.
 
-Look under `data/runs/<run ID>/code` for the working copy. Review tracked and untracked files with `git status` and `git diff`. The parent folder contains logs and, when available, the implementation summary and review JSON. Ask Codex to inspect this directory and apply only accepted changes in your main checkout. If a job fails, open the ticket and inspect its run ID. Move it back to To do to retry. Local copies can grow large. Keep any changes you want before cleaning up a run.
+Look under `data/runs/<run ID>/code` for the working copy. Review tracked and untracked files with `git status` and `git diff`. The parent folder contains logs and, when available, the implementation summary and review JSON. Ask your preferred agent to inspect this directory and apply only accepted changes in your main checkout. If a job fails, open the ticket and inspect its run ID. Move it back to To do to retry. Local copies can grow large. Keep any changes you want before cleaning up a run.
 
 The command-line equivalents work from the Relay folder. The second command waits for up to two jobs including future selections. Stop it with Ctrl+C. Use the final command only to release an abandoned job after its worker has exited.
 
 ```powershell
-python worker.py APP C:\code\your-project --limit 2
-python worker.py APP C:\code\your-project --watch --limit 2
-python worker.py APP C:\code\your-project --recover APP-3
+java -jar target/relay.jar worker APP C:\code\your-project --limit 2
+java -jar target/relay.jar worker APP C:\code\your-project --watch --limit 2
+java -jar target/relay.jar worker APP C:\code\your-project --recover APP-3
 ```
 
-Use only your own trusted repositories and reviewed tickets. A separate clone prevents ordinary edits to your source checkout but shares the same operating system account. Repository scripts can execute code. A clone is not a security boundary. Codex receives the task and relevant code under your Codex account settings. Keep secrets out of ticket text, repositories, evidence and logs. See the [non-interactive Codex guide](https://developers.openai.com/codex/noninteractive/) and [usage limits](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan).
+Use only your own trusted repositories and reviewed tickets. A separate clone prevents ordinary edits to your source checkout but shares the same operating system account. Repository scripts can execute code. A clone is not a security boundary. The chosen agent receives the task and relevant code under that tool’s account settings. Keep secrets out of ticket text, repositories, evidence and logs. See the [non-interactive Codex guide](https://developers.openai.com/codex/noninteractive/), [Cursor headless CLI](https://cursor.com/docs/cli/headless), and your plan’s usage limits.
 
 ## GitHub and scheduled feedback
 
@@ -67,22 +80,64 @@ For a private repository use a fine-grained GitHub token restricted to the inten
 There are two complementary options.
 
 - For natural-language requests, use [Codex Remote in the ChatGPT mobile app](https://developers.openai.com/blog/mastering-codex-remote-for-engineering). Pair your development computer, select the correct host and repository, and check that the Relay tools appear in a new chat. Availability depends on your account and host. The host must stay accessible.
-- For the visual dashboard, keep the same database on the computer and use private HTTPS access. One approach is [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve). Install Tailscale on the computer and phone, sign in to a private network you control and restrict access to your devices. Use `tailscale serve 8765` in a separate terminal. Follow the HTTPS setup prompts. Copy the DNS hostname from the private URL. Stop the regular Relay server and run the following in PowerShell, replacing the example hostname. If using the virtual environment, use `.\.venv\Scripts\python.exe` in place of `python`.
+- For the visual dashboard, keep the same database on the computer and use private HTTPS access. One approach is [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve). Install Tailscale on the computer and phone, sign in to a private network you control and restrict access to your devices. Use `tailscale serve 8765` in a separate terminal. Follow the HTTPS setup prompts. Copy the DNS hostname from the private URL. Stop the regular Relay server and run the following in PowerShell, replacing the example hostname.
 
 ```powershell
 $env:RELAY_HOST = "your-computer.your-network.ts.net"
-python -B server.py
+java -jar target/relay.jar server
 ```
 
-Use the private HTTPS URL on **both** devices. This mode requires secure cookies and checks the public-facing hostname for browser writes. Keep the local service on loopback. Keep the private proxy running, avoid public port forwarding or Funnel, and use your own passphrase. The dashboard has no embedded AI chat. The Codex chat and the browser operate on the same data through the local adapter.
+Use the private HTTPS URL on **both** devices. This mode requires secure cookies and checks the public-facing hostname for browser writes. Keep the local service on loopback. Keep the private proxy running, avoid public port forwarding or Funnel, and use your own passphrase. The dashboard has no embedded AI chat. Agent chats and the browser operate on the same data through the local adapter.
 
-The Oracle server can be considered later for an always-on dashboard. The current worker and MCP adapter expect the same local disk as the database. Moving only the server to Oracle breaks that assumption. A future authenticated desktop worker could request jobs remotely and send the results back. Keep the code runner on the development computer. Avoid live SQLite files shared over a network drive.
+## Hosted dashboard on Oracle (`relay.karte.ge`)
+
+The always-on web UI can run on the Oracle VM while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
+
+### DNS and firewall
+
+1. Create an **A** record `relay.karte.ge` → the VM public IP (currently `92.5.6.146`). If using Cloudflare, set **DNS only** (grey cloud) so Caddy can issue Let’s Encrypt certificates.
+2. In the OCI VCN security list, allow inbound **TCP 80** and **443** from `0.0.0.0/0` (keep **22** as you already use it). Do not expose port **8765**.
+
+### One-time server setup
+
+From this PC (`ssh karte` → `opc@92.5.8.94`):
+
+```bash
+# After the jar exists at /opt/relay/relay.jar (first GitHub deploy or scp)
+bash /opt/relay/deploy/setup-oracle.sh
+sudo systemctl stop relay.service || true
+# Interactive passphrase:
+cd /opt/relay && RELAY_HOST=relay.karte.ge RELAY_DATA=/opt/relay/data java -jar relay.jar server --reset-password
+# Or first boot only: echo 'RELAY_BOOTSTRAP_PASSWORD=your-passphrase' | sudo tee /opt/relay/relay.env && sudo chmod 600 /opt/relay/relay.env
+sudo systemctl start relay.service
+# Remove RELAY_BOOTSTRAP_PASSWORD from relay.env after the first successful start.
+```
+
+Open [https://relay.karte.ge](https://relay.karte.ge) and sign in. The server sets `RELAY_HOST=relay.karte.ge` for Secure `__Host-relay` cookies. The VM must be running (`ssh karte` works) before deploy or setup.
+
+### CI/CD
+
+GitHub Actions in this repo:
+
+- **CI** — `mvn verify` on push and pull requests.
+- **Deploy** — on push to `master`/`main`, builds `relay.jar`, copies it to `/opt/relay`, restarts `relay.service`.
+
+Repository secrets required for deploy: `ORACLE_HOST`, `ORACLE_USER`, `ORACLE_SSH_KEY` (private key body). Do not store the web passphrase in GitHub.
+
+### MCP against the hosted board
+
+Run **ConnectRemote.cmd** (optional `--replace`, `--codex`, or `--cursor`). It registers MCP as:
+
+`ssh -T karte "RELAY_DATA=/opt/relay/data /opt/jdk/bin/java -jar /opt/relay/relay.jar bridge"`
+
+Use a fresh chat afterward. Keep RunQueue on a local `StartRelay.cmd` board only; do not point the worker at the Oracle data directory over a network mount.
 
 ## Data, recovery and testing
 
-- One local user. Store the folder on a private disk. The board and hashed login material are in `data/relay.sqlite`. The database and logs are not encrypted by Relay. The service uses seven-day browser sessions. To reset the passphrase and invalidate sessions, stop the service and run `python server.py --reset-password`.
+- One local user. Store the folder on a private disk. The board and hashed login material are in `data/relay.sqlite`. The database and logs are not encrypted by Relay. The service uses seven-day browser sessions. To reset the passphrase and invalidate sessions, stop the service and run `java -jar target/relay.jar server --reset-password`.
 - Stop the server, workers and MCP clients before copying the data folder for a backup. A backup can contain private code and session data. Keep it protected. Override the location with `RELAY_DATA` consistently for the server, bridge and worker if needed. Never publish the data folder.
-- For manual setup, create a Python virtual environment, activate it, install `python -m pip install -r requirements.txt` and run `python -B server.py`. For tests, install `requirements-test.txt` instead and run `python -B -m unittest -v`. Tests use a temporary database and local Git fixture with mocked GitHub and Codex calls.
+- Build and run the JUnit suite with `mvn verify`, then run `java -jar target/relay.jar server` from the checkout. The JAR includes the UI, SQLite driver and dependencies. Tests use temporary databases, loopback HTTP, a local Git fixture and simulated GitHub and agent calls.
+- Run `mvn "-Dtest=RelayTest#windowsLaunchers" test` for the launcher check. On Windows it invokes a stand-in Codex executable outside PATH with `CODEX_EXE` and writes a Cursor MCP registration with a temporary `USERPROFILE`. Set `CODEX_EXE` or `CURSOR_EXE` to absolute paths for the connector or worker.
 - First release limitations include a single user, basic matching for work-type suggestions, one workspace-wide revision counter and local-only worker logs. A conflicting save asks you to reload. Keep a copy of unsaved text before refreshing.
 
 ## A portfolio milestone

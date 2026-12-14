@@ -1,0 +1,341 @@
+package relay;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static relay.Board.*;
+import static relay.Json.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.net.*;
+import java.net.http.*;
+import java.nio.file.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
+class RelayTest {
+  @TempDir Path temp;
+  Store store;
+  Bridge bridge;
+
+  @BeforeEach
+  void setup() throws Exception {
+    store = new Store(temp.resolve("data"));
+    bridge = new Bridge(store);
+    bridge.call("create_project", obj("key", "PR", "name", "Test", "version", 0));
+    change("project", "", obj("repo", "owner/repo"));
+  }
+
+  ObjectNode p() throws Exception {
+    return project(store.read("board"), "PR");
+  }
+
+  void change(String op, String tid, ObjectNode values) throws Exception {
+    store.modify(null, b -> action(b, obj("op", op, "key", "PR", "tid", tid, "values", values)));
+  }
+
+  void task(ObjectNode extra) throws Exception {
+    ObjectNode values = obj("title", "Task", "criteria", "Tests pass", "mode", "Agent");
+    values.setAll(extra);
+    change("ticket", "", values);
+  }
+
+  void queue(String... ids) throws Exception {
+    bridge.call(
+        "queue_tickets", obj("key", "PR", "version", version(store.read("board")), "ids", ids));
+  }
+
+  @Test
+  void dependenciesAndAtomicBatch() throws Exception {
+    task(obj());
+    task(obj("depends", List.of("PR-1")));
+    assertThrows(IllegalArgumentException.class, () -> queue("PR-1", "PR-2"));
+    assertFalse(busy(ticket(p(), "PR-1")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> change("ticket", "PR-1", obj("depends", List.of("PR-2"))));
+    change("ticket", "PR-1", obj("status", "Done"));
+    queue("PR-2");
+    assertThrows(
+        IllegalArgumentException.class, () -> change("ticket", "PR-1", obj("status", "Review")));
+    assertThrows(
+        IllegalArgumentException.class, () -> change("ticket", "PR-2", obj("title", "Replace")));
+    change("cancel", "PR-2", obj());
+    change("ticket", "PR-1", obj("status", "Review"));
+  }
+
+  @Test
+  void eligibility() throws Exception {
+    int i = 0;
+    for (var values :
+        List.of(obj("criteria", " "), obj("mode", "Manual"), obj("blocker", "wait"))) {
+      task(values);
+      String id = "PR-" + ++i;
+      assertThrows(IllegalArgumentException.class, () -> queue(id));
+    }
+    assertThrows(IllegalArgumentException.class, () -> task(obj("job", "running")));
+    assertThrows(
+        IllegalArgumentException.class, () -> change("project", "", obj("repo", "owner/..")));
+  }
+
+  @Test
+  void preferredAgentAndGeneratedWorkType() throws Exception {
+    assertEquals("Codex", agent(p()));
+    change("project", "", obj("agent", "Cursor"));
+    assertEquals("Cursor", agent(p()));
+    assertThrows(
+        IllegalArgumentException.class, () -> change("project", "", obj("agent", "Claude")));
+
+    change("ticket", "", obj("title", "Implement login cache", "criteria", "Tests pass"));
+    assertEquals("Agent", s(ticket(p(), "PR-1"), "mode"));
+    change(
+        "ticket",
+        "",
+        obj("title", "Approve customer invoice", "criteria", "Owner confirms", "mode", "Manual"));
+    assertEquals("Manual", s(ticket(p(), "PR-2"), "mode"));
+    change("ticket", "", obj("title", "Legacy", "criteria", "ok", "mode", "Codex"));
+    assertEquals("Agent", s(ticket(p(), "PR-3"), "mode"));
+    queue("PR-1");
+    assertTrue(s(p().get("events").get(0), "message").contains("Queued for Cursor"));
+  }
+
+  @Test
+  void cyclesAndAtlas() throws Exception {
+    String day = today().toString();
+    change("cycle", "", obj("name", "One", "start", day, "end", day));
+    task(obj("due", day, "cycle", "One"));
+    assertEquals(2, Presentation.advice(p()).size());
+    assertThrows(IllegalArgumentException.class, () -> task(obj("cycle", "Missing")));
+    change("sample", "", obj());
+    var atlas = project(store.read("board"), "AT");
+    assertEquals(day, s(ticket(atlas, "AT-4"), "due"));
+    assertThrows(IllegalArgumentException.class, () -> Runner.validate(atlas, temp));
+  }
+
+  @Test
+  void mcpEditsAndConflicts() throws Exception {
+    assertEquals(
+        7, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
+    assertNull(bridge.respond(obj("method", "notifications/initialized")));
+    var args = obj("key", "PR", "version", 2, "values", obj("title", "Hello"));
+    bridge.call("save_ticket", args);
+    assertThrows(
+        Store.Conflict.class, () -> new Bridge(new Store(store.data)).call("save_ticket", args));
+    bridge.call("add_comment", obj("key", "PR", "version", 3, "tid", "PR-1", "text", "✓"));
+    assertEquals(
+        "✓",
+        bridge
+            .call("read_board", obj("key", "PR"))
+            .at("/project/tickets/0/comments/0/text")
+            .asText());
+  }
+
+  @Test
+  void legacyAccountAndSessions() throws Exception {
+    // Fixture produced by the previous server for a synthetic password.
+    String key = Auth.hash("old-token");
+    store.write(
+        db -> {
+          Store.put(
+              db,
+              "account",
+              obj(
+                  "salt",
+                  "00".repeat(16),
+                  "hash",
+                  "8e841264189e210e10a034e9a4516cb115a7c408b8f86639c96b64f9eca2c6d083f567d24e4f050e1ced834c9d38f8e562b18b83dfd9b98d27c809f90a3321bf"));
+          Store.put(db, "sessions", obj(key, Auth.seconds() + 3600.5));
+          return null;
+        });
+    var auth = new Auth(store);
+    assertTrue(auth.valid("old-token"));
+    String token = auth.login("legacy password");
+    assertTrue(auth.valid(token));
+    auth.password("new password");
+    assertFalse(auth.valid(token));
+    assertFalse(auth.valid("old-token"));
+  }
+
+  @Test
+  void webAndBridgeShareState() throws Exception {
+    try (var web = new Web(store, "", 0);
+        var client = HttpClient.newHttpClient()) {
+      web.auth.password("test password");
+      web.start();
+      URI root = URI.create("http://127.0.0.1:" + web.server.getAddress().getPort());
+      var handler = HttpResponse.BodyHandlers.ofString();
+      var get = HttpRequest.newBuilder(root.resolve("/board"));
+      assertEquals(401, client.send(get.build(), handler).statusCode());
+      var login =
+          HttpRequest.newBuilder(root.resolve("/login"))
+              .POST(
+                  HttpRequest.BodyPublishers.ofString(obj("password", "test password").toString()));
+      assertEquals(403, client.send(login.build(), handler).statusCode());
+      var reply = client.send(login.header("X-Relay", "1").build(), handler);
+      String cookie = reply.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+      get.header("Cookie", cookie);
+      var edit =
+          HttpRequest.newBuilder(root.resolve("/change"))
+              .header("Cookie", cookie)
+              .header("X-Relay", "1")
+              .POST(
+                  HttpRequest.BodyPublishers.ofString(
+                      obj("version", 2, "op", "sample").toString()));
+      assertEquals(
+          403,
+          client
+              .send(edit.copy().header("Origin", "http://example.org").build(), handler)
+              .statusCode());
+      assertEquals(200, client.send(edit.build(), handler).statusCode());
+      assertEquals(409, client.send(edit.build(), handler).statusCode());
+      assertEquals(2, bridge.call("read_board", obj()).get("projects").size());
+      assertEquals(200, client.send(get.build(), handler).statusCode());
+      client.send(edit.uri(root.resolve("/logout")).build(), handler);
+      assertEquals(401, client.send(get.build(), handler).statusCode());
+    }
+  }
+
+  @Test
+  void pollIgnoresDisabledFreshAndStaleResults() throws Exception {
+    var fake =
+        new Github(store) {
+          int calls = 0;
+
+          ObjectNode inspect(JsonNode p) throws Exception {
+            if (++calls == 2) change("project", "", obj("sync", false));
+            return obj("checks", obj());
+          }
+        };
+    fake.poll(p());
+    assertEquals(0, fake.calls);
+    change("project", "", obj("sync", true));
+    fake.poll(p());
+    fake.poll(p());
+    assertEquals(1, fake.calls);
+    change("project", "", obj("repo", "owner/new"));
+    fake.poll(p());
+    assertEquals(2, fake.calls);
+    assertTrue(p().get("report").isEmpty());
+  }
+
+  @Test
+  void onlyCompleteSuccessfulChecksPass() {
+    var data =
+        obj(
+            "total_count",
+            1,
+            "check_runs",
+            List.of(obj("conclusion", "success", "status", "completed")));
+    assertEquals("Passed", Github.checks(data));
+    assertEquals("Incomplete", Github.checks(data.put("total_count", 2)));
+    data.put("total_count", 1);
+    var run = (ObjectNode) data.at("/check_runs/0");
+    run.put("conclusion", "skipped");
+    assertEquals("Inconclusive", Github.checks(data));
+    run.put("status", "running");
+    assertEquals("Pending", Github.checks(data));
+    run.put("conclusion", "failure");
+    assertEquals("Failed", Github.checks(data));
+  }
+
+  @Test
+  void workerIsolatesChangesAndRequiresTests() throws Exception {
+    Path repo = Files.createDirectory(temp.resolve("source"));
+    Runner.git(repo, "init");
+    Files.writeString(repo.resolve("a.txt"), "initial");
+    Runner.git(repo, "add", "a.txt");
+    Runner.git(
+        repo,
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-m",
+        "fixture");
+    Runner.git(repo, "remote", "add", "origin", "https://github.com/owner/other");
+    task(obj());
+    queue("PR-1");
+    var worker =
+        new Worker(
+            store,
+            new Runner() {
+              String executable(Path p) {
+                return "stub";
+              }
+
+              void invoke(String exe, Path code, String prompt, Path out, Path schema)
+                  throws Exception {
+                assertEquals("", git(code, "remote"));
+                assertEquals("running", s(ticket(p(), "PR-1"), "job"));
+                if (schema == null) Files.writeString(code.resolve("a.txt"), "changed");
+                else
+                  Files.writeString(
+                      out,
+                      obj("tests_run", false, "verdict", "pass", "evidence", "No tests")
+                          .toString());
+              }
+            });
+    assertThrows(IllegalArgumentException.class, () -> worker.run("PR", repo, 1, false, ""));
+    Runner.git(repo, "remote", "set-url", "origin", "https://github.com/owner/repo.git");
+    worker.run("PR", repo, 1, false, "");
+    assertEquals("initial", Files.readString(repo.resolve("a.txt")));
+    var t = ticket(p(), "PR-1");
+    assertEquals("Review", s(t, "status"));
+    assertEquals("failed", s(t.get("result"), "state"));
+  }
+
+  @Test
+  void windowsLaunchers() throws Exception {
+    for (String name :
+        List.of(
+            "StartRelay.cmd",
+            "ConnectCodex.cmd",
+            "ConnectCursor.cmd",
+            "ConnectRemote.cmd",
+            "RunQueue.cmd",
+            "scripts/register-cursor-mcp.ps1",
+            "scripts/register-cursor-remote-mcp.ps1",
+            "deploy/relay.service",
+            "deploy/setup-oracle.sh",
+            "deploy/Caddyfile.snippet"))
+      assertTrue(Files.isRegularFile(Path.of(name)));
+    Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"));
+    Path root = Files.createDirectory(temp.resolve("relay checkout"));
+    Files.copy(Path.of("ConnectCodex.cmd"), root.resolve("ConnectCodex.cmd"));
+    Files.copy(Path.of("ConnectCursor.cmd"), root.resolve("ConnectCursor.cmd"));
+    Files.createDirectories(root.resolve("scripts"));
+    Files.copy(
+        Path.of("scripts/register-cursor-mcp.ps1"), root.resolve("scripts/register-cursor-mcp.ps1"));
+    Files.createFile(Files.createDirectory(root.resolve("target")).resolve("relay.jar"));
+    Path stub = temp.resolve("custom codex.cmd");
+    Files.writeString(stub, "@echo %* > invocation.txt\r\n");
+    var pb =
+        new ProcessBuilder("cmd.exe", "/d", "/c", "ConnectCodex.cmd", "--replace")
+            .directory(root.toFile());
+    pb.environment().put("CODEX_EXE", stub.toString());
+    pb.environment().put("PATH", Path.of(System.getProperty("java.home"), "bin").toString());
+    pb.environment().put("ProgramFiles", temp.toString());
+    var process = pb.start();
+    process.getOutputStream().close();
+    assertEquals(0, process.waitFor());
+    String args = Files.readString(root.resolve("invocation.txt"));
+    assertTrue(args.startsWith("mcp add relay --"));
+    assertTrue(args.contains("relay.jar\" bridge"));
+
+    Path mcpHome = temp.resolve("cursor-home");
+    Files.createDirectories(mcpHome.resolve(".cursor"));
+    Path mcp = mcpHome.resolve(".cursor").resolve("mcp.json");
+    var cursor =
+        new ProcessBuilder("cmd.exe", "/d", "/c", "ConnectCursor.cmd", "--replace")
+            .directory(root.toFile());
+    cursor.environment().put("USERPROFILE", mcpHome.toString());
+    cursor.environment().put("PATH", Path.of(System.getProperty("java.home"), "bin").toString());
+    var cursorProcess = cursor.start();
+    cursorProcess.getOutputStream().close();
+    assertEquals(0, cursorProcess.waitFor());
+    var registered = parse(Files.readString(mcp));
+    assertEquals(
+        "bridge", registered.at("/mcpServers/relay/args").get(3).asText());
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail",
+        "inconclusive"
+      ]
+    },
+    "evidence": {
+      "type": "string"
+    },
+    "tests_run": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "verdict",
+    "evidence",
+    "tests_run"
+  ]
+}

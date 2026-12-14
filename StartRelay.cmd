@@ -1,17 +1,13 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-python -B -c "import fastapi,uvicorn,pydantic,board" >nul 2>nul
-if errorlevel 1 (
-  if not exist ".venv\Scripts\python.exe" python -m venv .venv
+cd /d "%~dp0" || exit /b 1
+if not exist "target\relay.jar" (
+  call mvn -q -DskipTests package
   if errorlevel 1 goto fail
-  ".venv\Scripts\python.exe" -m pip install -r requirements.txt
-  if errorlevel 1 goto fail
-  ".venv\Scripts\python.exe" -B server.py --open
-) else (
-  python -B server.py --open
 )
-if not errorlevel 1 exit /b 0
+java -jar target\relay.jar server --open %* || goto fail
+exit /b 0
 :fail
-echo Check the message above. Relay requires Python 3.11 or newer.
+echo Check the error above. Relay requires JDK 21 and Maven to build.
 pause
+exit /b 1

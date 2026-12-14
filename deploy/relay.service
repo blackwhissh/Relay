@@ -1,0 +1,25 @@
+[Unit]
+Description=Relay project board
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+Group=opc
+WorkingDirectory=/opt/relay
+Environment=RELAY_HOST=relay.karte.ge
+Environment=RELAY_DATA=/opt/relay/data
+Environment=RELAY_TZ=Europe/Berlin
+EnvironmentFile=-/opt/relay/relay.env
+ExecStart=/opt/jdk/bin/java -Xms16m -Xmx128m -XX:+UseSerialGC -jar /opt/relay/relay.jar server --port 8765
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
+
+# Optional first-boot: put RELAY_BOOTSTRAP_PASSWORD in /opt/relay/relay.env (chmod 600),
+# start the service once, then remove that variable. Or set the passphrase interactively
+# with: java -jar /opt/relay/relay.jar server --reset-password
+
+[Install]
+WantedBy=multi-user.target

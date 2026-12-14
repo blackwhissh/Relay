@@ -1,0 +1,7 @@
+# Install as /etc/caddy/Caddyfile (or import into an existing Caddyfile).
+# DNS: A record relay.karte.ge -> this VM public IP (DNS-only if Cloudflare).
+
+relay.karte.ge {
+	encode gzip
+	reverse_proxy 127.0.0.1:8765
+}
