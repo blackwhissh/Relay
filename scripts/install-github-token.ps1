@@ -14,30 +14,27 @@ try {
         throw 'Expected a fine-grained GitHub token. Nothing was sent.'
     }
 
-    $remote = 'umask 077; IFS= read -r relay_token; case "$relay_token" in github_pat_*) ;; *) exit 2;; esac; file=/opt/relay/relay.env; tmp=$(mktemp /opt/relay/relay.env.XXXXXX) || exit 1; if test -f "$file"; then sed "/^RELAY_GITHUB_TOKEN=/d" "$file" > "$tmp" || exit 1; fi; printf "RELAY_GITHUB_TOKEN=%s\n" "$relay_token" >> "$tmp" || exit 1; chmod 600 "$tmp" && mv "$tmp" "$file" && unset relay_token && sudo -n systemctl restart relay && printf "Token installed; Relay restarted.\n"'
+    $remote = 'umask 077; IFS= read -r relay_token; case $relay_token in github_pat_*) ;; *) exit 2;; esac; file=/opt/relay/relay.env; tmp=$(mktemp /opt/relay/relay.env.XXXXXX) || exit 1; if test -f $file; then sed /^RELAY_GITHUB_TOKEN=/d $file > $tmp || exit 1; fi; echo RELAY_GITHUB_TOKEN=$relay_token >> $tmp || exit 1; chmod 600 $tmp && mv $tmp $file && unset relay_token && sudo -n systemctl restart relay && echo Token_installed_Relay_restarted'
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = 'ssh.exe'
+    $start.Arguments = '-T -o BatchMode=yes -o ConnectTimeout=10 ' + $SshHost + ' "' + $remote + '"'
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    foreach ($arg in @('-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', $SshHost, $remote)) {
-        [void]$start.ArgumentList.Add($arg)
-    }
     $process = [Diagnostics.Process]::Start($start)
     try {
-        $process.StandardInput.WriteLine($plainToken)
+        $process.StandardInput.Write($plainToken + "`n")
         $process.StandardInput.Close()
         if (-not $process.WaitForExit(30000)) {
             $process.Kill()
             throw 'SSH timed out. Check the server before retrying.'
         }
-        $output = $process.StandardOutput.ReadToEnd().Trim()
         if ($process.ExitCode -ne 0) {
             throw ('Installation failed. SSH exit code: ' + $process.ExitCode)
         }
-        Write-Output $output
+        Write-Output $process.StandardOutput.ReadToEnd().Trim()
     } finally {
         $process.Dispose()
     }
