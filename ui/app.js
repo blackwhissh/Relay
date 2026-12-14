@@ -293,6 +293,7 @@ function ticketForm(t={},index=0){
   const deps=p.tickets.filter(x=>x.id!==t.id&&(x.status!=='Done'||t.depends?.includes(x.id)))
   modeTouched=!!t.id
   show(t.id||'New ticket',`${locked?`<div class="note split">${t.job==='queued'?`Waiting for a ${agent} worker.`:`${agent} is working on this ticket.`}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div>`:''}
+  ${t.issueUrl?`<p><a href="${esc(t.issueUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub Issue #${t.issueNumber}</a></p>`:''}
   ${t.result?`<div class="note pre">Last run · ${esc(t.result.state)}\n${esc(t.result.note)}</div>`:''}
   <form id="ticket" class="stack" data-tid="${t.id||''}"><fieldset class="stack" style="border:0;margin:0;padding:0;min-width:0" ${locked?'disabled':''}>
   ${field('Title','title',t.title,'required maxlength="150" placeholder="What needs to change?"')}

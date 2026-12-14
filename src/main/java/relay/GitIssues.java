@@ -1,0 +1,157 @@
+package relay;
+
+import static relay.Json.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.net.URI;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.*;
+import java.util.regex.*;
+
+/** GitHub Issues owns ticket content for projects with GitHub sync enabled. */
+class GitIssues {
+  private static final Pattern ID = Pattern.compile("<!-- relay-id: ([A-Z][A-Z0-9]+-[0-9]+) -->");
+  private static final Pattern DATA = Pattern.compile("<!-- relay-ticket: ([A-Za-z0-9_-]+) -->");
+  private static final Pattern FIELD = Pattern.compile("(?m)^Relay ([a-z ]+): (.*)$");
+  private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+
+  JsonNode request(String repo, String suffix, String method, JsonNode body) throws Exception {
+    String token = System.getenv("RELAY_GITHUB_TOKEN");
+    check(token != null && !token.isBlank(), "GitHub Issues need RELAY_GITHUB_TOKEN on the Relay server.");
+    var builder = HttpRequest.newBuilder(URI.create("https://api.github.com/repos/" + repo + suffix))
+        .timeout(Duration.ofSeconds(20))
+        .header("Accept", "application/vnd.github+json")
+        .header("Authorization", "Bearer " + token)
+        .header("User-Agent", "relay-personal-board");
+    builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody() :
+        HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8));
+    if (body != null) builder.header("Content-Type", "application/json");
+    var response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    if (response.statusCode() < 200 || response.statusCode() >= 300)
+      throw new IllegalArgumentException("GitHub Issues returned " + response.statusCode() + ". Check Issues permissions.");
+    return parse(response.body());
+  }
+
+  static String body(JsonNode t) {
+    var data = pick(t, "id description criteria status priority mode blocker depends steps due cycle sha");
+    String encoded = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(data.toString().getBytes(StandardCharsets.UTF_8));
+    var text = new StringBuilder();
+    text.append("<!-- relay-id: ").append(s(t, "id")).append(" -->\n");
+    text.append("<!-- relay-ticket: ").append(encoded).append(" -->\n\n");
+    text.append(s(t, "description"));
+    if (!s(t, "criteria").isBlank()) text.append("\n\nAcceptance criteria\n\n").append(s(t, "criteria"));
+    return text.toString();
+  }
+
+  static ObjectNode ticket(JsonNode issue) {
+    String raw = s(issue, "body");
+    Matcher marker = ID.matcher(raw), encoded = DATA.matcher(raw);
+    if (!marker.find()) return null;
+    String id = marker.group(1);
+    ObjectNode t = obj("id", id, "title", s(issue, "title").replaceFirst("^\\[" + Pattern.quote(id) + "\\] ", ""),
+        "description", "", "criteria", "", "status", "To do", "priority", "Medium", "mode", "Manual",
+        "blocker", "", "depends", List.of(), "steps", List.of(), "due", null, "cycle", "", "sha", "",
+        "job", "", "comments", List.of());
+    if (encoded.find()) {
+      try {
+        var saved = parse(new String(Base64.getUrlDecoder().decode(encoded.group(1)), StandardCharsets.UTF_8));
+        fields(saved, "id description criteria status priority mode blocker depends steps due cycle sha");
+        check(id.equals(s(saved, "id")), "Issue ticket ID changed.");
+        t.setAll((ObjectNode) saved);
+      } catch (RuntimeException e) {
+        throw new IllegalArgumentException("Invalid Relay ticket metadata on GitHub Issue #" + issue.path("number").asInt());
+      }
+    } else {
+      String[] parts = raw.split("(?m)^Acceptance criteria\\s*$", 2);
+      t.put("description", parts[0].replaceFirst("(?s)^<!-- relay-id: .*? -->\\s*", "").strip());
+      if (parts.length > 1) {
+        String criteria = parts[1].split("(?m)^Relay status:", 2)[0].strip();
+        t.put("criteria", criteria);
+      }
+      Matcher field = FIELD.matcher(raw);
+      while (field.find()) {
+        String name = field.group(1), value = field.group(2).strip();
+        switch (name) {
+          case "status" -> t.put("status", value);
+          case "priority" -> t.put("priority", value);
+          case "work type" -> t.put("mode", value);
+          case "cycle" -> t.put("cycle", value);
+          case "due" -> t.put("due", value);
+        }
+      }
+    }
+    if (s(issue, "state").equals("closed")) t.put("status", "Done");
+    t.put("issueNumber", issue.path("number").asInt());
+    t.put("issueUrl", s(issue, "html_url"));
+    return t;
+  }
+
+  List<ObjectNode> read(String repo) throws Exception {
+    var issues = request(repo, "/issues?state=all&per_page=100", "GET", null);
+    check(issues.isArray() && issues.size() < 100, "Too many GitHub Issues for this Relay version.");
+    var tickets = new ArrayList<ObjectNode>();
+    for (var issue : issues) {
+      if (issue.has("pull_request")) continue;
+      var t = ticket(issue);
+      if (t == null) continue;
+      var comments = request(repo, "/issues/" + t.path("issueNumber").asInt() + "/comments?per_page=100", "GET", null);
+      check(comments.isArray() && comments.size() < 100, "Too many comments on GitHub Issue #" + t.path("issueNumber").asInt());
+      var list = t.putArray("comments");
+      for (var c : comments) list.add(obj("text", s(c, "body"), "at", s(c, "created_at"), "url", s(c, "html_url")));
+      tickets.add(t);
+    }
+    tickets.sort(Comparator.comparingInt(t -> t.path("issueNumber").asInt()));
+    return tickets;
+  }
+
+  void refresh(Store store, JsonNode project) throws Exception {
+    String key = s(project, "key"), repo = s(project, "repo");
+    long expected = version(store.read("board"));
+    var remote = read(repo);
+    try { store.modify(expected, board -> {
+      var live = Board.project(board, key);
+      if (!flag(live, "sync") || !s(live, "repo").equals(repo)) throw new Store.Conflict();
+      for (var t : remote) {
+        for (var old : live.withArray("tickets")) if (s(old, "id").equals(s(t, "id"))) {
+          for (String field : List.of("job", "result")) if (old.has(field)) t.set(field, old.get(field));
+          break;
+        }
+      }
+      var tickets = JSON.valueToTree(remote);
+      if (live.get("tickets").equals(tickets)) throw new Store.Conflict();
+      live.set("tickets", tickets);
+    }); } catch (Store.Conflict unchanged) {
+      // The remote tickets already match the board, or the project changed during the read.
+    }
+  }
+
+  void apply(ObjectNode before, ObjectNode after, JsonNode change) throws Exception {
+    String op = s(change, "op"), key = s(change, "key");
+    if (!Set.of("ticket", "comment", "move").contains(op)) return;
+    var p = Board.project(after, key);
+    if (!flag(p, "sync")) return;
+    String repo = s(p, "repo"), id = s(change, "tid");
+    var t = op.equals("ticket") && id.isEmpty() ? (ObjectNode) p.withArray("tickets").get(p.withArray("tickets").size() - 1) : Board.ticket(p, id);
+    if (op.equals("comment")) {
+      check(t.path("issueNumber").asInt() > 0, "Refresh GitHub Issues before commenting.");
+      var comment = request(repo, "/issues/" + t.path("issueNumber").asInt() + "/comments", "POST",
+          obj("body", s(change.path("values"), "text")));
+      var latest = (ObjectNode) t.withArray("comments").get(t.withArray("comments").size() - 1);
+      latest.put("url", s(comment, "html_url"));
+      latest.put("at", s(comment, "created_at"));
+      return;
+    }
+    var payload = obj("title", "[" + s(t, "id") + "] " + s(t, "title"), "body", body(t));
+    JsonNode issue;
+    if (t.path("issueNumber").asInt() > 0) {
+      payload.put("state", Board.done(t) ? "closed" : "open");
+      issue = request(repo, "/issues/" + t.path("issueNumber").asInt(), "PATCH", payload);
+    } else issue = request(repo, "/issues", "POST", payload);
+    t.put("issueNumber", issue.path("number").asInt());
+    t.put("issueUrl", s(issue, "html_url"));
+  }
+}

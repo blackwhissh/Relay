@@ -246,7 +246,13 @@ class Board {
     boolean modeProvided = v.has("mode");
     ObjectNode t;
     if (create) {
-      id = s(p, "key") + "-" + (p.get("tickets").size() + 1);
+      int next = 1;
+      for (var existing : p.get("tickets")) {
+        String oldId = s(existing, "id");
+        if (oldId.matches(java.util.regex.Pattern.quote(s(p, "key")) + "-[0-9]+"))
+          next = Math.max(next, Integer.parseInt(oldId.substring(s(p, "key").length() + 1)) + 1);
+      }
+      id = s(p, "key") + "-" + next;
       t =
           obj(
               "id",

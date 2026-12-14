@@ -40,6 +40,65 @@ class RelayTest {
     change("ticket", "", values);
   }
 
+  @Test
+  void githubIssueTicketRoundTripAndLegacyImport() throws Exception {
+    task(obj("description", "Scope", "priority", "High", "due", "2026-12-18"));
+    var local = ticket(p(), "PR-1");
+    var issue = obj("number", 7, "html_url", "https://github.com/owner/repo/issues/7",
+        "title", "[PR-1] Task", "body", GitIssues.body(local), "state", "open");
+    var imported = GitIssues.ticket(issue);
+    assertEquals("PR-1", s(imported, "id"));
+    assertEquals("Scope", s(imported, "description"));
+    assertEquals("High", s(imported, "priority"));
+    assertEquals("2026-12-18", s(imported, "due"));
+    assertEquals(7, imported.path("issueNumber").asInt());
+    issue.put("state", "closed").put("title", "[PR-1] Renamed");
+    assertEquals("Done", s(GitIssues.ticket(issue), "status"));
+    assertEquals("Renamed", s(GitIssues.ticket(issue), "title"));
+
+    issue.put("body", "<!-- relay-id: PR-1 -->\n\nLegacy scope\n\nAcceptance criteria\n\n- Pass\n\nRelay status: Review\nRelay priority: High\nRelay work type: Agent\nRelay due: 2026-12-18\n");
+    issue.put("state", "open");
+    var legacy = GitIssues.ticket(issue);
+    assertEquals("Legacy scope", s(legacy, "description"));
+    assertEquals("Review", s(legacy, "status"));
+    assertEquals("Agent", s(legacy, "mode"));
+  }
+
+  @Test
+  void githubIssueWritesAreAtomicWithBoard() throws Exception {
+    change("project", "", obj("sync", true));
+    var issues = new GitIssues() {
+      boolean fail;
+      @Override JsonNode request(String repo, String suffix, String method, JsonNode body) {
+        assertEquals("owner/repo", repo);
+        if (fail) throw new IllegalArgumentException("GitHub unavailable");
+        if (method.equals("POST") && suffix.equals("/issues"))
+          return obj("number", 9, "html_url", "https://github.com/owner/repo/issues/9");
+        if (method.equals("POST") && suffix.endsWith("/comments"))
+          return obj("created_at", "2026-12-14T10:00:00Z", "html_url", "https://github.com/owner/repo/issues/9#issuecomment-1");
+        if (method.equals("PATCH")) return obj("number", 9, "html_url", "https://github.com/owner/repo/issues/9");
+        throw new AssertionError(method + " " + suffix);
+      }
+    };
+    var create = obj("op", "ticket", "key", "PR", "tid", "", "values",
+        obj("title", "Issue backed task", "criteria", "Checks pass"));
+    store.modifyExternal(version(store.read("board")), b -> action(b, create),
+        (before, after) -> issues.apply(before, after, create));
+    assertEquals(9, ticket(p(), "PR-1").path("issueNumber").asInt());
+    var comment = obj("op", "comment", "key", "PR", "tid", "PR-1", "values", obj("text", "Progress"));
+    store.modifyExternal(version(store.read("board")), b -> action(b, comment),
+        (before, after) -> issues.apply(before, after, comment));
+    assertEquals(1, ticket(p(), "PR-1").path("comments").size());
+    long before = version(store.read("board"));
+    issues.fail = true;
+    var edit = obj("op", "ticket", "key", "PR", "tid", "PR-1", "values", obj("title", "Changed"));
+    assertThrows(IllegalArgumentException.class,
+        () -> store.modifyExternal(before, b -> action(b, edit),
+            (old, after) -> issues.apply(old, after, edit)));
+    assertEquals(before, version(store.read("board")));
+    assertEquals("Issue backed task", s(ticket(p(), "PR-1"), "title"));
+  }
+
   void queue(String... ids) throws Exception {
     bridge.call(
         "queue_tickets", obj("key", "PR", "version", version(store.read("board")), "ids", ids));
@@ -115,7 +174,7 @@ class RelayTest {
   @Test
   void mcpEditsAndConflicts() throws Exception {
     assertEquals(
-        8, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
+        9, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
     assertNull(bridge.respond(obj("method", "notifications/initialized")));
     var args = obj("key", "PR", "version", 2, "values", obj("title", "Hello"));
     bridge.call("save_ticket", args);
@@ -218,7 +277,9 @@ class RelayTest {
   @Test
   void pollIgnoresDisabledFreshAndStaleResults() throws Exception {
     var fake =
-        new Github(store) {
+        new Github(store, new GitIssues() {
+          @Override void refresh(Store ignored, JsonNode project) {}
+        }) {
           int calls = 0;
 
           ObjectNode inspect(JsonNode p) throws Exception {

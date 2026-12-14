@@ -92,4 +92,30 @@ class Store {
           return b;
         });
   }
+
+  interface ExternalChange {
+    void run(ObjectNode before, ObjectNode after) throws Exception;
+  }
+
+  ObjectNode modifyExternal(Long expected, Consumer<ObjectNode> change, ExternalChange external)
+      throws Exception {
+    try (var db = open()) {
+      db.setAutoCommit(false);
+      try {
+        var before = get(db, "board");
+        long v = version(before);
+        if (expected != null && expected != v) throw new Conflict();
+        var after = before.deepCopy();
+        change.accept(after);
+        external.run(before, after);
+        after.put("version", Math.incrementExact(v));
+        put(db, "board", after);
+        db.commit();
+        return after;
+      } catch (Exception e) {
+        db.rollback();
+        throw e;
+      }
+    }
+  }
 }

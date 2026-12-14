@@ -167,7 +167,8 @@ class Web implements AutoCloseable {
     if (read) return Presentation.present(store.read("board"));
     if (!path.equals("/change")) throw new ErrorResponse(404, "Unknown path");
     var change = body(x);
-    var result = store.modify(version(change), b -> Board.action(b, change));
+    var result = store.modifyExternal(version(change), b -> Board.action(b, change),
+        (before, after) -> github.issues.apply(before, after, change));
     if (Set.of("project", "new").contains(s(change, "op"))) scheduler.execute(github::pollAll);
     return Presentation.present(result);
   }

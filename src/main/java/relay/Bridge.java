@@ -46,6 +46,8 @@ record Bridge(Store store) {
     switch (name) {
       case "create_project" ->
           request.put("op", "new").set("values", pick(args, "key name description plan agent"));
+      case "update_project" ->
+          request.put("op", "project").set("values", pick(args, "name description plan agent repo sync"));
       case "add_cycle" -> request.put("op", "cycle").set("values", pick(args, "name start end"));
       case "add_comment" -> request.put("op", "comment").set("values", pick(args, "text"));
       case "save_ticket" -> request.put("op", "ticket");
@@ -55,7 +57,8 @@ record Bridge(Store store) {
           request.put("op", "git_result").set("values", pick(args, "id status message"));
       default -> throw new IllegalArgumentException("Unknown tool");
     }
-    var b = store.modify(version(args), board -> Board.action(board, request));
+    var b = store.modifyExternal(version(args), board -> Board.action(board, request),
+        (before, after) -> new GitIssues().apply(before, after, request));
     return obj("version", version(b), "event", Board.project(b, key).get("events").get(0));
   }
 

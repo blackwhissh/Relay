@@ -63,6 +63,30 @@
     }
   },
   {
+    "name": "update_project",
+    "description": "Update project settings, including the GitHub repository and sync switch. Read the board first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer" },
+        "key": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "plan": { "type": "string" },
+        "agent": { "type": "string" },
+        "repo": { "type": "string" },
+        "sync": { "type": "boolean" }
+      },
+      "required": ["version", "key"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "save_ticket",
     "description": "Create a ticket with a title or update the supplied ticket ID. Pass only changed fields. On create, omit mode to auto-classify Manual vs Agent from title, description and criteria. Set mode explicitly to override. Agent means scoped work with testable criteria; Manual is for human decisions or credentials.",
     "inputSchema": {

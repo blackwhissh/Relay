@@ -11,6 +11,7 @@ import java.util.*;
 
 class Github {
   final Store store;
+  final GitIssues issues;
   final HttpClient client =
       HttpClient.newBuilder()
           .connectTimeout(Duration.ofSeconds(12))
@@ -18,7 +19,12 @@ class Github {
           .build();
 
   Github(Store store) {
+    this(store, new GitIssues());
+  }
+
+  Github(Store store, GitIssues issues) {
     this.store = store;
+    this.issues = issues;
   }
 
   static class ApiError extends Exception {
@@ -90,13 +96,13 @@ class Github {
 
   void poll(JsonNode p) throws Exception {
     String at = s(p.path("report"), "at");
-    if (!flag(p, "sync")
-        || (!at.isEmpty()
-            && OffsetDateTime.parse(at).toInstant().plusSeconds(3600).isAfter(Instant.now())))
-      return;
+    if (!flag(p, "sync")) return;
     var report = obj();
     try {
-      report.setAll(inspect(p));
+      issues.refresh(store, p);
+      if (!at.isEmpty() && OffsetDateTime.parse(at).toInstant().plusSeconds(3600).isAfter(Instant.now()))
+        return;
+      report.setAll(inspect(Board.project(store.read("board"), s(p, "key"))));
     } catch (InterruptedException e) {
       throw e;
     } catch (Exception e) {
