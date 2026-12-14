@@ -67,8 +67,9 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
           var latest = bridge.board();
           bridge.call("heartbeat_ticket", obj("version", version(latest), "key", key, "tid", id,
               "run", run, "leaseSeconds", 120, "stage", stage.get()));
-        } catch (Exception ignored) {
-          System.err.println("Hosted worker heartbeat failed for " + id);
+        } catch (Exception ex) {
+          if (!heartbeat.isShutdown())
+            System.err.println("Hosted worker heartbeat failed for " + id + ": " + ex.getMessage());
         }
       };
       heartbeat.scheduleAtFixedRate(beat, 0, 30, TimeUnit.SECONDS);
@@ -87,6 +88,7 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
       bridge.call("report_ticket_result", obj("version", version(latest), "key", key, "tid", id,
           "run", run, "state", result.state().equals("error") ? "failed" : result.state(),
           "note", result.note()));
+      System.out.println(id + " · " + result.state() + " · " + result.note());
       remaining--;
     }
   }
