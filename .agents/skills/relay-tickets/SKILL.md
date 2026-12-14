@@ -1,11 +1,13 @@
 ---
 name: relay-tickets
-description: Creates, refines, prioritizes, and works Relay project tickets through the local Relay MCP tools. Use when the user asks to plan work on the Relay board, create tickets, choose ready tickets, implement a selected ticket, or report its test result.
+description: Creates, refines, prioritizes, and works Relay project tickets through the hosted Relay MCP tools. Use when the user asks to plan work on the Relay board, create tickets, choose ready tickets, implement a selected ticket, or report its test result.
 ---
 
 # Relay tickets
 
-Use the connected `relay` MCP tools for board reads and updates. Read the current board before every series of writes. Each write requires the current board version. If a write reports a version conflict, read again, preserve any concurrent edits, and retry the intended change.
+Use the connected `relay` MCP tools for board reads and updates. The current Codex registration should point to the hosted `relay-gcp` SSH bridge; verify that `read_board` shows the expected project and GitHub repository before writing. If it points to an old board, switch the MCP registration with `ConnectRemote.cmd --replace --codex` and start a fresh chat. Read the current board before every series of writes. Each write requires the current board version. If a write reports a version conflict, read again, preserve any concurrent edits, and retry the intended change.
+
+For projects with GitHub sync enabled, GitHub Issues own ticket content and comments. Relay writes ticket changes to Issues first and imports Issue edits back into the board. Link to the Issue when one is available. If GitHub access is unavailable, report the error; do not create an unlinked local duplicate. Project plans, cycles and job state live in Relay.
 
 ## Preferred agent
 
@@ -30,7 +32,9 @@ Each project has an `agent` preference: `Codex` or `Cursor`. Read it from `read_
 
 ## Multiple tickets and automated runs
 
-When the user selects several tickets, report the intended order and start the eligible ones within the requested scope. The `queue_tickets` tool hands tickets to a separate local worker for the project’s preferred agent, which may start immediately and use that tool’s allowance. Use it only when the user asks to queue or run work through that worker. For a live chat implementation, follow the workflow above and keep the worker queue clear of those tickets.
+When the user selects several tickets, report the intended order and start the eligible ones within the requested scope. The `queue_tickets` tool marks tickets for a separate worker. Only use it when the user has confirmed a worker connected to the same board is online. The current standalone local worker reads its own local database, so queuing on the hosted board alone will not start implementation on the computer. For a live chat implementation, follow the workflow above and keep the worker queue clear of those tickets.
+
+Use `request_git` when the user explicitly asks for a Pull or Push on a project whose local Git helper is online. The helper uses its fixed linked checkout and reports the result to the hosted board. A queued request waits for the helper if the computer is offline.
 
 The worker's review result is evidence for the owner, not final acceptance. If a worker returns `failed` or `error`, inspect its run folder and comment before retrying. Do not label an implementation as passing because a GitHub check is green for a different commit.
 
