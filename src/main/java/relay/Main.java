@@ -23,6 +23,15 @@ public class Main {
         String sshHost = options.isEmpty() ? "relay-gcp" : options.removeFirst();
         new GitLink(key, repo, sshHost).run();
       }
+      case "hosted-worker" -> {
+        check(options.size() >= 2 && options.size() <= 4,
+            "Use hosted-worker PROJECT LOCAL_CHECKOUT [SSH_HOST] [--watch]");
+        String key = options.removeFirst().toUpperCase(Locale.ROOT);
+        Path repo = Path.of(options.removeFirst()).toRealPath();
+        String sshHost = options.isEmpty() || options.peekFirst().equals("--watch") ? "relay-gcp" : options.removeFirst();
+        boolean watch = !options.isEmpty() && options.removeFirst().equals("--watch");
+        new HostedWorker(key, repo, sshHost, watch ? Integer.MAX_VALUE : 1, watch).run();
+      }
       case "queue" -> new Worker(store, new Runner()).queue();
       case "worker" -> {
         check(
