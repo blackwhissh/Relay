@@ -386,8 +386,7 @@ document.addEventListener('click',async e=>{
     if(!t||t.mode!=='Agent')return
     if(t.ineligible){toast(t.ineligible,true);return}
     const agent=agentOf(current())
-    if(!confirm(`Run “${t.title}” with ${agent} now? A connected worker may start immediately and use your ${agent} allowance. You can review the result before marking it Done.`))return
-    try{await change('queue',{},id);toast(id+' queued for '+agent);queueView()}catch(error){toast(error.message,true)}
+    show('Run Agent · '+id,`<p>A connected worker may start <strong>${esc(t.title)}</strong> immediately and use your ${esc(agent)} allowance. You can review the result before marking it Done.</p><div class="row wrap">${cmd('confirmrun:'+id,'Run Agent','primary')}${cmd('close','Cancel','line')}</div>`)
     return
   }
   const el=e.target.closest('[data-act]')
@@ -449,6 +448,7 @@ document.addEventListener('click',async e=>{
         }
         break
       case 'confirm':await change('queue',{},'',[...selected]);selected.clear();selecting=false;render();queueView();break
+      case 'confirmrun':await change('queue',{},k);toast(k+' queued for '+agentOf(p));queueView();break
       case 'cancel':{
         const owner=data.projects.find(x=>x.tickets.some(t=>t.id===k))
         data=await request('change',{op:'cancel',tid:k,key:owner.key,version:data.version})
