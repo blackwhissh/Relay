@@ -23,7 +23,7 @@ record GitLink(String key, Path repo, String host) {
     try (var out = process.getOutputStream()) {
       out.write((request + "\n").getBytes(StandardCharsets.UTF_8));
     }
-    if (!process.waitFor(20, TimeUnit.SECONDS)) {
+    if (!process.waitFor(60, TimeUnit.SECONDS)) {
       process.destroyForcibly();
       throw new IOException("Hosted board did not respond.");
     }
