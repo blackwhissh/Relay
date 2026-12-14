@@ -13,7 +13,16 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
     check(Files.isDirectory(repo), "Choose an existing local checkout.");
     var bridge = new GitLink(key, repo, host);
     System.out.println("Connecting to hosted Relay " + key + " on " + host + "...");
-    var initial = bridge.board();
+    JsonNode initial = null;
+    while (initial == null) {
+      try {
+        initial = bridge.board();
+      } catch (Exception ex) {
+        if (!watch) throw ex;
+        System.err.println("Relay connection unavailable: " + ex.getMessage() + ". Retrying in 8 seconds.");
+        Thread.sleep(8000);
+      }
+    }
     Runner.validate(initial.get("project"), repo);
     System.out.println("Connected. Watching for queued tickets. Press Ctrl+C to stop.");
     int remaining = limit;
@@ -33,9 +42,15 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
       try {
         bridge.call("claim_ticket", obj("version", version(board), "key", key, "run", run,
             "worker", worker, "leaseSeconds", 120));
-      } catch (IllegalArgumentException ex) {
-        if (!watch || !ex.getMessage().contains("No eligible queued ticket")) throw ex;
-        System.out.println("No queued tickets; checking again in 8 seconds.");
+      } catch (Exception ex) {
+        if (ex.getMessage() != null && ex.getMessage().contains("No eligible queued ticket")) {
+          if (!watch) throw ex;
+          System.out.println("Connected · no eligible queued tickets · checking again in 8 seconds.");
+          Thread.sleep(8000);
+          continue;
+        }
+        if (!watch) throw ex;
+        System.err.println("Queue request failed: " + ex.getMessage() + ". Retrying in 8 seconds.");
         Thread.sleep(8000);
         continue;
       }
