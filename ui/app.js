@@ -471,7 +471,7 @@ document.addEventListener('click',async e=>{
         toast('Brief copied. Cancel the queued job before starting it manually.');break}
     }
   }catch(e){toast(e.message,true)}
-})
+},true)
 setInterval(async()=>{
   if(drag||moving||!data||modal.open||selecting||document.hidden||['INPUT','SELECT'].includes(document.activeElement.tagName))return
   const version=data.version
