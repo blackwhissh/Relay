@@ -17,3 +17,4 @@ dialog{border:none;margin:auto 0 auto auto;width:min(520px,100%);max-width:100%;
 /* One-tap status control on ticket cards, especially useful on phones. */
 .quick-status{width:100%;margin-top:10px;padding:9px 10px;background:#f1f0ff;color:var(--accent);border:1px solid #d9d6ff;font-size:12px;justify-content:center}.quick-status:hover{background:#e5e3ff}
 .run-agent{background:#16834a;color:#fff;border-color:#147441}.run-agent:hover:enabled{background:#116b3b;color:#fff}
+.ticket-title{padding:0;border:0;border-radius:0;text-align:left;justify-content:flex-start;font-size:inherit;font-weight:inherit;letter-spacing:inherit}

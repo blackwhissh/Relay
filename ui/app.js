@@ -138,10 +138,10 @@ function card(p,t){
   const check=p.report.checks?.[t.sha]
   const movable=!selecting&&!queue(t)
   const next=states.indexOf(t.status)<states.length-1?states[states.indexOf(t.status)+1]:''
-  return `<article ${movable?'data-movable aria-description="Drag to move or use Alt and arrow keys"':''} data-id="${t.id}" data-ticket="${t.id}" class="ticket ${selected.has(t.id)?'picked':''}" tabindex="0" aria-label="${esc(t.id+' '+t.title)}">
+  return `<article ${movable?'data-movable aria-description="Drag to move or use Alt and arrow keys"':''} data-id="${t.id}" class="ticket ${selected.has(t.id)?'picked':''}">
   <div class="split id"><span class="row">${movable?'<span class="grip" aria-hidden="true" title="Drag to move · Alt + arrow keys">⠿</span>':''}${selecting?`<input type="checkbox" aria-label="Select ${t.id}" ${selected.has(t.id)?'checked':''} ${t.ineligible?'disabled':''}>`:''}${t.id}</span>
   <span class="priority ${t.priority}" title="${t.priority} priority"><svg width="16" height="15" viewBox="0 0 16 15" fill="currentColor">${[0,1,2].map(n=>`<rect x="${2+5*n}" y="${10-4*n}" width="3" height="${4+4*n}" rx="1" opacity="${priority>=n?1:.23}"/>`).join('')}</svg></span></div>
-  <h3>${esc(t.title)}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
+  <h3>${cmd('edit:'+t.id,esc(t.title),'ticket-title')}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
   ${selecting&&t.ineligible?`<small>${esc(t.ineligible)}</small>`:''}
   <div class="cardbottom split"><span class="row ${late?'late':due?'today':''}">${icon('calendar')}${due?'Today':date(t.due)||'No date'}</span><div class="row">${t.steps.length?`<span class="row">${icon('steps')}${t.steps.filter(s=>s.done).length}/${t.steps.length}</span>`:''}${t.comments.length?`<span class="row">${icon('comment')}${t.comments.length}</span>`:''}</div></div>${t.mode==='Agent'&&!queue(t)&&!t.blockedBy.length?cmd('run:'+t.id,icon('auto')+'Run Agent','quick-status run-agent',t.ineligible||'Run this ticket with '+agentOf(p)) : ''}${next?cmd('status:'+t.id+':'+states.indexOf(next),'→ '+next,'quick-status','Move to '+next):''}</article>`
 }
@@ -388,18 +388,6 @@ document.addEventListener('click',async e=>{
     const agent=agentOf(current())
     if(!confirm(`Run “${t.title}” with ${agent} now? A connected worker may start immediately and use your ${agent} allowance. You can review the result before marking it Done.`))return
     try{await change('queue',{},id);toast(id+' queued for '+agent);queueView()}catch(error){toast(error.message,true)}
-    return
-  }
-  const card=e.target.closest('.ticket[data-ticket]')
-  if(card&&!e.target.closest('button,input')){
-    e.preventDefault()
-    const id=card.dataset.ticket
-    if(selecting){
-      const t=find(id)
-      if(t?.ineligible)toast(t.ineligible,true)
-      else if(selected.has(id))selected.delete(id);else selected.add(id)
-      cards()
-    }else ticketForm(find(id))
     return
   }
   const el=e.target.closest('[data-act]')
