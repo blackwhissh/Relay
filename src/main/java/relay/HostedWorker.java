@@ -12,6 +12,10 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
   void run() throws Exception {
     check(Files.isDirectory(repo), "Choose an existing local checkout.");
     var bridge = new GitLink(key, repo, host);
+    System.out.println("Connecting to hosted Relay " + key + " on " + host + "...");
+    var initial = bridge.board();
+    Runner.validate(initial.get("project"), repo);
+    System.out.println("Connected. Watching for queued tickets. Press Ctrl+C to stop.");
     int remaining = limit;
     while (remaining > 0) {
       var board = bridge.board();
@@ -23,6 +27,7 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
             "worker", worker, "leaseSeconds", 120));
       } catch (IllegalArgumentException ex) {
         if (!watch || !ex.getMessage().contains("No eligible queued ticket")) throw ex;
+        System.out.println("No queued tickets; checking again in 8 seconds.");
         Thread.sleep(8000);
         continue;
       }

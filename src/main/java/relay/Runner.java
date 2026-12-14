@@ -74,7 +74,8 @@ class Runner {
             "(?i)(https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)"
                 + java.util.regex.Pattern.quote(s(p, "repo"))),
         "Project does not match GitHub origin.");
-    check(git(repo, "status", "--porcelain").isEmpty(), "Use a clean checkout.");
+    check(git(repo, "status", "--porcelain", "--", "src", "pom.xml", "mvnw", "mvnw.cmd").isEmpty(),
+        "Commit or stash changes to the worker source before running tickets.");
   }
 
   String executable(Path repo) throws Exception {
