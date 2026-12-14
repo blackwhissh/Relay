@@ -379,6 +379,8 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'&&!modal.open&&!['INPUT','TEXTAREA'].includes(e.target.tagName)&&$('#search')){e.preventDefault();$('#search').focus()}
 })
 document.addEventListener('click',async e=>{
+  const runButton=e.target.closest('button.run-agent')
+  if(runButton){e.preventDefault();e.stopPropagation()}
   const el=e.target.closest('[data-act]')
   if(!el)return
   const parts=el.dataset.act.split(':'),a=parts.shift(),k=parts.shift(),p=current()
@@ -394,6 +396,7 @@ document.addEventListener('click',async e=>{
         break
       }
       case 'run':{
+        e.preventDefault()
         e.stopPropagation()
         const t=find(k)
         if(!t||t.mode!=='Agent')break
