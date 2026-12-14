@@ -99,7 +99,7 @@ The project header has **Pull / Push** controls. They create a request on the ho
 
 The always-on web UI runs on a Compute Engine VM (`e2-small`, Frankfurt) while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
 
-The hosted worker adapter can run one queued ticket locally with `java -jar target/relay.jar hosted-worker RL D:/Java/Relay relay-gcp`. Add `--watch` to keep polling. It claims through the SSH bridge, renews its lease, runs the configured agent in an isolated folder, and reports the result. Keep the computer awake and the checkout clean.
+The hosted worker adapter can run one queued ticket locally with `java -jar target/relay.jar hosted-worker RL D:/Java/Relay relay-gcp`. Add `--watch` to keep polling. On Windows, open **StartHostedWorker.cmd** from the Relay folder to run this project in watch mode. It claims through the SSH bridge, renews its lease, runs the configured agent in an isolated folder, and reports the result. Keep the computer awake and the checkout clean.
 
 See [the hosted dashboard and local worker flow](docs/hosted-worker-flow.md) for the trust boundaries, queue lifecycle, and remaining hosted-worker work.
 
