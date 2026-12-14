@@ -137,12 +137,13 @@ function card(p,t){
   const priority=['Low','Medium','High'].indexOf(t.priority)
   const check=p.report.checks?.[t.sha]
   const movable=!selecting&&!queue(t)
+  const next=states.indexOf(t.status)<states.length-1?states[states.indexOf(t.status)+1]:''
   return `<article ${movable?'data-movable aria-description="Drag to move or use Alt and arrow keys"':''} data-id="${t.id}" class="ticket ${selected.has(t.id)?'picked':''}" data-act="edit:${t.id}" role="button" tabindex="0" aria-label="${esc(t.id+' '+t.title)}">
   <div class="split id"><span class="row">${movable?'<span class="grip" aria-hidden="true" title="Drag to move · Alt + arrow keys">⠿</span>':''}${selecting?`<input type="checkbox" aria-label="Select ${t.id}" ${selected.has(t.id)?'checked':''} ${t.ineligible?'disabled':''}>`:''}${t.id}</span>
   <span class="priority ${t.priority}" title="${t.priority} priority"><svg width="16" height="15" viewBox="0 0 16 15" fill="currentColor">${[0,1,2].map(n=>`<rect x="${2+5*n}" y="${10-4*n}" width="3" height="${4+4*n}" rx="1" opacity="${priority>=n?1:.23}"/>`).join('')}</svg></span></div>
   <h3>${esc(t.title)}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
   ${selecting&&t.ineligible?`<small>${esc(t.ineligible)}</small>`:''}
-  <div class="cardbottom split"><span class="row ${late?'late':due?'today':''}">${icon('calendar')}${due?'Today':date(t.due)||'No date'}</span><div class="row">${t.steps.length?`<span class="row">${icon('steps')}${t.steps.filter(s=>s.done).length}/${t.steps.length}</span>`:''}${t.comments.length?`<span class="row">${icon('comment')}${t.comments.length}</span>`:''}</div></div></article>`
+  <div class="cardbottom split"><span class="row ${late?'late':due?'today':''}">${icon('calendar')}${due?'Today':date(t.due)||'No date'}</span><div class="row">${t.steps.length?`<span class="row">${icon('steps')}${t.steps.filter(s=>s.done).length}/${t.steps.length}</span>`:''}${t.comments.length?`<span class="row">${icon('comment')}${t.comments.length}</span>`:''}</div></div>${next?cmd('status:'+t.id+':'+states.indexOf(next),'→ '+next,'quick-status','Move to '+next):''}</article>`
 }
 function cards(){
   if(!$('#cards'))return
@@ -380,9 +381,18 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]')
   if(!el)return
-  const [a,k]=el.dataset.act.split(':'),p=current()
+  const parts=el.dataset.act.split(':'),a=parts.shift(),k=parts.shift(),p=current()
   try{
     switch(a){
+      case 'status':{
+        const target=states[Number(parts[0])],t=find(k)
+        if(!t||!target)break
+        e.stopPropagation()
+        await change('move',{status:target},k)
+        lane=states.indexOf(target)
+        toast(k+' moved to '+target)
+        break
+      }
       case 'applymode':$('#ticket select[name=mode]').value=k;modeTouched=true;suggest();break
       case 'home':choose('');break
       case 'go':choose(k);break
