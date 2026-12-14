@@ -388,7 +388,7 @@ document.addEventListener('click',async e=>{
         const target=states[Number(parts[0])],t=find(k)
         if(!t||!target)break
         e.stopPropagation()
-        await change('move',{status:target},k)
+        await change('move',{status:target,before:''},k)
         lane=states.indexOf(target)
         toast(k+' moved to '+target)
         break
