@@ -18,7 +18,15 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
     System.out.println("Connected. Watching for queued tickets. Press Ctrl+C to stop.");
     int remaining = limit;
     while (remaining > 0) {
-      var board = bridge.board();
+      JsonNode board;
+      try {
+        board = bridge.board();
+      } catch (Exception ex) {
+        if (!watch) throw ex;
+        System.err.println("Hosted board connection failed: " + ex.getMessage() + " Retrying in 8 seconds.");
+        Thread.sleep(8000);
+        continue;
+      }
       var project = board.get("project");
       Runner.validate(project, repo);
       String run = key + "-" + Auth.random(8), worker = System.getProperty("user.name", "desktop");

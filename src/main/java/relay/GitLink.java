@@ -16,7 +16,7 @@ record GitLink(String key, Path repo, String host) {
         List.of(
             "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host,
             "RELAY_DATA=/opt/relay/data", "/opt/jdk/bin/java", "-jar", "/opt/relay/relay.jar", "bridge");
-    var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    var process = new ProcessBuilder(command).redirectErrorStream(true).start();
     var request =
         obj("jsonrpc", "2.0", "id", 1, "method", "tools/call",
             "params", obj("name", name, "arguments", args));
@@ -32,7 +32,7 @@ record GitLink(String key, Path repo, String host) {
       throw new IOException("Hosted board did not respond.");
     }
     var output = outputFuture.join();
-    check(process.exitValue() == 0, "SSH bridge failed. Check the host and key.");
+    check(process.exitValue() == 0, "SSH bridge failed: " + output.substring(0, Math.min(800, output.length())));
     var response = parse(output);
     var result = response.path("result");
     check(!result.path("isError").asBoolean(), result.path("content").path(0).path("text").asText());
