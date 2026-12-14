@@ -86,6 +86,12 @@ class RelayTest {
     bridge.call("report_ticket_result", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-1", "state", "passed", "note", "Tests passed"));
     assertEquals("Review", s(ticket(p(), "PR-1"), "status"));
     assertEquals("passed", s(ticket(p(), "PR-1").path("result"), "state"));
+    task(obj("title", "Second task", "mode", "Agent"));
+    bridge.call("queue_tickets", obj("key", "PR", "version", version(store.read("board")), "ids", List.of("PR-2")));
+    bridge.call("claim_ticket", obj("key", "PR", "version", version(store.read("board")), "run", "run-2", "worker", "desktop", "leaseSeconds", 30));
+    store.modify(null, b -> ticket(project(b, "PR"), "PR-2").put("leaseUntil", "2000-01-01T00:00:00Z"));
+    bridge.call("recover_ticket", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-2"));
+    assertEquals("queued", s(ticket(p(), "PR-2"), "job"));
   }
 
   @Test
@@ -198,7 +204,7 @@ class RelayTest {
   @Test
   void mcpEditsAndConflicts() throws Exception {
     assertEquals(
-        13, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
+        14, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
     assertNull(bridge.respond(obj("method", "notifications/initialized")));
     var args = obj("key", "PR", "version", 2, "values", obj("title", "Hello"));
     bridge.call("save_ticket", args);

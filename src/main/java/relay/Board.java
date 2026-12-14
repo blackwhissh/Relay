@@ -256,6 +256,17 @@ class Board {
         targetObject.put("status", "Review").set("result", obj("state", state, "at", now(), "note", field(v, "note", 0, 4000)));
         event(p, s(target, "id") + " · hosted worker " + state + " · Awaiting owner review");
       }
+      case "recover_ticket" -> {
+        fields(v, "tid");
+        var target = (ObjectNode) ticket(p, field(v, "tid", 1, 80));
+        check(s(target, "job").equals("running") && !s(target, "leaseUntil").isBlank(), "Ticket has no active lease.");
+        check(Instant.parse(s(target, "leaseUntil")).isBefore(Instant.now()), "The worker lease is still active.");
+        target.put("job", "queued");
+        target.remove("run");
+        target.remove("worker");
+        target.remove("leaseUntil");
+        event(p, s(target, "id") + " · expired worker lease recovered");
+      }
       default -> throw new IllegalArgumentException("Unknown board action");
     }
   }

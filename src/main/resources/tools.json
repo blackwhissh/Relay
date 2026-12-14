@@ -399,6 +399,12 @@
     "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
   },
   {
+    "name": "recover_ticket",
+    "description": "Requeue a ticket only after its hosted worker lease has expired.",
+    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "tid":{"type":"string"}}, "required":["version","key","tid"], "additionalProperties":false },
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+  },
+  {
     "name": "report_git_result",
     "description": "Internal local Git helper updates the status of a queued pull or push request.",
     "inputSchema": {

@@ -57,6 +57,7 @@ record Bridge(Store store) {
       case "claim_ticket" -> request.put("op", "claim").set("values", pick(args, "run worker leaseSeconds"));
       case "heartbeat_ticket" -> request.put("op", "heartbeat").set("values", pick(args, "tid run leaseSeconds"));
       case "report_ticket_result" -> request.put("op", "worker_result").set("values", pick(args, "tid run state note"));
+      case "recover_ticket" -> request.put("op", "recover_ticket").set("values", pick(args, "tid"));
       case "report_git_result" ->
           request.put("op", "git_result").set("values", pick(args, "id status message"));
       default -> throw new IllegalArgumentException("Unknown tool");
