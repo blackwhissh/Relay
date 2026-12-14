@@ -25,6 +25,8 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
       }
     }
     Runner.validate(initial.get("project"), repo);
+    String initialAgent = s(initial.get("project"), "agent").equals("Cursor") ? "Cursor" : "Codex";
+    System.out.println("Using " + initialAgent + ": " + new Runner().executable(repo, initialAgent));
     System.out.println("Connected. Watching for queued tickets. Press Ctrl+C to stop.");
     int remaining = limit;
     while (remaining > 0) {

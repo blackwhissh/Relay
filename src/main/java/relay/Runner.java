@@ -84,6 +84,24 @@ class Runner {
             .getOrDefault(
                 "CODEX_EXE",
                 System.getProperty("os.name").startsWith("Windows") ? "codex.exe" : "codex");
+    if (System.getProperty("os.name").startsWith("Windows") && exe.equals("codex.exe")) {
+      Path found = null;
+      for (String directory : System.getenv().getOrDefault("PATH", "").split(";")) {
+        if (directory.isBlank()) continue;
+        Path candidate = Path.of(directory.replace("\"", ""), "codex.exe");
+        if (Files.isRegularFile(candidate)) { found = candidate; break; }
+      }
+      if (found == null) {
+        String location = capture(repo, List.of("powershell.exe", "-NoProfile", "-NonInteractive",
+            "-Command", "Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1 -ExpandProperty InstallLocation"), 30);
+        if (!location.isBlank()) {
+          Path candidate = Path.of(location, "app", "resources", "codex.exe");
+          if (Files.isRegularFile(candidate)) found = candidate;
+        }
+      }
+      check(found != null, "Codex CLI was not found. Set CODEX_EXE to the full path of codex.exe.");
+      exe = found.toAbsolutePath().toString();
+    }
     String help = capture(repo, List.of(exe, "exec", "--help"), 30);
     for (String option :
         List.of(
