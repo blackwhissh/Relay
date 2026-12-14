@@ -308,6 +308,8 @@ class RelayTest {
             "check_runs",
             List.of(obj("conclusion", "success", "status", "completed")));
     assertEquals("Passed", Github.checks(data));
+    assertEquals("Passed", Github.checks(obj("total_count", 1, "workflow_runs",
+        List.of(obj("conclusion", "success", "status", "completed")))));
     assertEquals("Incomplete", Github.checks(data.put("total_count", 2)));
     data.put("total_count", 1);
     var run = (ObjectNode) data.at("/check_runs/0");

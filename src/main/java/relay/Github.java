@@ -47,7 +47,7 @@ class Github {
   }
 
   static String checks(JsonNode data) {
-    var runs = data.path("check_runs");
+    var runs = data.has("workflow_runs") ? data.path("workflow_runs") : data.path("check_runs");
     var count = data.path("total_count");
     if (!runs.isArray()
         || !count.isIntegralNumber()
@@ -84,7 +84,7 @@ class Github {
       if (!Board.done(t) && !s(t, "sha").isEmpty()) refs.add(s(t, "sha"));
     for (String sha : refs) {
       try {
-        results.put(sha, checks(fetch(repo + "/commits/" + sha + "/check-runs?per_page=100")));
+        results.put(sha, checks(fetch(repo + "/actions/runs?head_sha=" + sha + "&per_page=100")));
       } catch (InterruptedException e) {
         throw e;
       } catch (Exception e) {
