@@ -165,13 +165,22 @@ async function moveCard(card,index,before=''){
   if(moving||!card.isConnected||(+source.dataset.lane===index&&(card.nextElementSibling?.dataset.id||'')===before))return
   moving=true
   const key=project,tid=card.dataset.id
+  const start=card.getBoundingClientRect()
   try{
     const next=await request('change',{op:'move',key,tid,version:data.version,values:{status:states[index],before}})
     if(!data||next.version<data.version)return
     data=next
     if(project===key)lane=index
     render()
-    if(project===key)document.querySelector(`.ticket[data-id="${tid}"]`)?.focus()
+    if(project===key){
+      const moved=document.querySelector(`.ticket[data-id="${tid}"]`)
+      if(moved){
+        const end=moved.getBoundingClientRect()
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+          moved.animate([{transform:`translate(${start.left-end.left}px,${start.top-end.top}px)`,opacity:.65},{transform:'translate(0,0)',opacity:1}],{duration:220,easing:'ease-out'})
+        moved.focus()
+      }
+    }
     toast(tid+' moved · '+states[index])
   }catch(error){toast(error.message,true)}
   finally{moving=false}
@@ -217,6 +226,7 @@ document.addEventListener('pointerdown',e=>{
   const card=e.target.closest('.ticket[data-movable]')
   if(!card||moving||drag||!e.isPrimary||e.button!==0)return
   if(e.pointerType!=='mouse'&&!e.target.closest('.grip'))return
+  e.preventDefault()
   drag={id:e.pointerId,card,x:e.clientX,y:e.clientY}
   card.setPointerCapture(e.pointerId)
 })

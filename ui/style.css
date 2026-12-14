@@ -19,3 +19,8 @@ dialog{border:none;margin:auto 0 auto auto;width:min(520px,100%);max-width:100%;
 .run-agent{background:#16834a;color:#fff;border-color:#147441}.run-agent:hover:enabled{background:#116b3b;color:#fff}
 .ticket-title{padding:0;border:0;border-radius:0;text-align:left;justify-content:flex-start;font-size:inherit;font-weight:inherit;letter-spacing:inherit}
 dialog{position:fixed;inset:0 0 0 auto;margin:0}
+.dragging,.dragging *{user-select:none!important;cursor:grabbing!important}
+.drag-source{opacity:.42}
+.drag-preview{position:fixed;top:0;left:0;z-index:20;max-width:min(300px,70vw);padding:11px 15px;border:1px solid #b9b8e3;border-radius:10px;background:#fff;box-shadow:0 12px 30px #20214330;pointer-events:none;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drop-target{border-color:#645be9;background:#f4f3ff}
+.drop-before{box-shadow:0 -3px 0 #645be9}
