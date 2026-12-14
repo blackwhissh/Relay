@@ -379,16 +379,6 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'&&!modal.open&&!['INPUT','TEXTAREA'].includes(e.target.tagName)&&$('#search')){e.preventDefault();$('#search').focus()}
 })
 document.addEventListener('click',async e=>{
-  const runButton=e.target.closest('button.run-agent')
-  if(runButton){
-    e.preventDefault();e.stopImmediatePropagation()
-    const id=runButton.dataset.act.split(':')[1],t=find(id)
-    if(!t||t.mode!=='Agent')return
-    if(t.ineligible){toast(t.ineligible,true);return}
-    const agent=agentOf(current())
-    show('Run Agent · '+id,`<p>A connected worker may start <strong>${esc(t.title)}</strong> immediately and use your ${esc(agent)} allowance. You can review the result before marking it Done.</p><div class="row wrap">${cmd('confirmrun:'+id,'Run Agent','primary')}${cmd('close','Cancel','line')}</div>`)
-    return
-  }
   const el=e.target.closest('[data-act]')
   if(!el)return
   const parts=el.dataset.act.split(':'),a=parts.shift(),k=parts.shift(),p=current()
@@ -404,6 +394,14 @@ document.addEventListener('click',async e=>{
         break
       }
       case 'applymode':$('#ticket select[name=mode]').value=k;modeTouched=true;suggest();break
+      case 'run':{
+        const t=find(k)
+        if(!t||t.mode!=='Agent')break
+        if(t.ineligible){toast(t.ineligible,true);break}
+        const agent=agentOf(p)
+        show('Run Agent · '+k,`<p>A connected worker may start <strong>${esc(t.title)}</strong> immediately and use your ${esc(agent)} allowance. You can review the result before marking it Done.</p><div class="row wrap">${cmd('confirmrun:'+k,'Run Agent','primary')}${cmd('close','Cancel','line')}</div>`)
+        break
+      }
       case 'home':choose('');break
       case 'go':choose(k);break
       case 'close':closeModal();break
