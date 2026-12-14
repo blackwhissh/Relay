@@ -31,7 +31,7 @@ record Bridge(Store store) {
       if (!key.isEmpty()) return result.set("project", Board.project(b, key));
       var summaries = result.putArray("projects");
       for (var p : b.get("projects")) {
-        var summary = pick(p, "key name repo sample sync agent advice");
+        var summary = pick(p, "key name repo sample sync agent advice gitRequests");
         var queue = summary.putArray("queue");
         int open = 0;
         for (var t : p.get("tickets")) {
@@ -51,6 +51,8 @@ record Bridge(Store store) {
       case "save_ticket" -> request.put("op", "ticket");
       case "queue_tickets" -> request.put("op", "queue");
       case "cancel_queued" -> request.put("op", "cancel");
+      case "report_git_result" ->
+          request.put("op", "git_result").set("values", pick(args, "id status message"));
       default -> throw new IllegalArgumentException("Unknown tool");
     }
     var b = store.modify(version(args), board -> Board.action(board, request));

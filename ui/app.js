@@ -109,7 +109,7 @@ function overview(){
 }
 function detail(p){
   return `<div class="row project-head">${token(p)}<div class="grow"><div class="row wrap"><h1>${esc(p.name)}</h1>${p.sample?badge('Example'):''}${badge(agentOf(p),'ai','auto')}</div><p class="desc">${esc(p.description)}</p></div>
-  <div class="row">${cmd('settings',icon('git')+'GitHub <span class="dot '+(p.sync?'on':'')+'"></span>'+(p.sync?'On':'Off'),'line repo','GitHub sync settings')}${cmd('settings',icon('settings'),'square line','Edit project')}</div></div>
+  <div class="row">${p.repo?cmd('gitops',icon('git')+'Pull / Push','line repo','Local Git controls'):''}${cmd('settings',icon('git')+'GitHub <span class="dot '+(p.sync?'on':'')+'"></span>'+(p.sync?'On':'Off'),'line repo','GitHub sync settings')}${cmd('settings',icon('settings'),'square line','Edit project')}</div></div>
   <nav class="tabs row">${[['board','Board'],['plan','Plan & cycles'],['pulse','Reviews']].map(([k,label])=>cmd('tab:'+k,icon(k)+label+(k==='pulse'&&p.advice.length?' <small>'+p.advice.length+'</small>':''),tab===k?'chosen':'')).join('')}</nav>
   ${tab==='plan'?planning(p):tab==='pulse'?review(p):boardView(p)}`
 }
@@ -390,6 +390,17 @@ document.addEventListener('click',async e=>{
       case 'logout':await request('logout',{});login();break
       case 'new':projectForm();break
       case 'settings':projectForm(p);break
+      case 'gitops':{
+        const jobs=p.gitRequests||[],last=jobs.at(-1)
+        show('Local Git · '+p.name,`<p class="note">These requests run in a registered checkout on your computer while the local Git helper is online. Pull uses fast-forward only. Push sends existing commits and never creates a commit.</p>
+        ${last?`<p>Last request · ${esc(last.kind)} · ${esc(last.status)}${last.message?' · '+esc(last.message):''}</p>`:''}
+        <div class="row wrap">${cmd('gitrequest:pull','Request pull','line')}${cmd('gitrequest:push','Request push','primary')}</div>`)
+        break
+      }
+      case 'gitrequest':{
+        if(!confirm('Request git '+k+' in the local checkout for '+p.name+'?'))break
+        await change('git_request',{kind:k});toast('Git '+k+' requested. The local helper will report its result.');break
+      }
       case 'sample':await change('sample');choose('AT');break
       case 'queue':queueView();break
       case 'tab':tab=k;selecting=false;selected.clear();render();break

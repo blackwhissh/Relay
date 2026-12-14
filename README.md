@@ -36,7 +36,7 @@ After registration, open a fresh chat on the same host. Try these prompts.
 - “Show me the changes needed to unblock APP-2.”
 - “In this checkout, pick up queued APP-3. Verify the repository, release the job from the queue, set In progress, implement it and run tests. Add a comment with the result and move it to Review.”
 
-The seven tools can read the board, create a project, create or update tickets, add a cycle or comment, enqueue work and cancel waiting jobs. Use the dashboard for repository settings and preferred agent. The adapter uses the board version to reject stale writes. If the board changed, read it again before editing. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
+The eight tools can read the board, create a project, create or update tickets, add a cycle or comment, enqueue work, cancel waiting jobs, and report local Git results. Use the dashboard for repository settings and preferred agent. The adapter uses the board version to reject stale writes. If the board changed, read it again before editing. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
 
 To register Codex manually, build with `mvn verify` and run the following from the Relay folder. The absolute root lets Codex use this workspace from any working directory.
 
@@ -90,6 +90,10 @@ java -jar target/relay.jar server
 Use the private HTTPS URL on **both** devices. This mode requires secure cookies and checks the public-facing hostname for browser writes. Keep the local service on loopback. Keep the private proxy running, avoid public port forwarding or Funnel, and use your own passphrase. The dashboard has no embedded AI chat. Agent chats and the browser operate on the same data through the local adapter.
 
 ## Hosted dashboard on Google Cloud (`relay.karte.ge`)
+
+### Pull and Push from a project
+
+The project header has **Pull / Push** controls. They create a request on the hosted board. The command runs on your computer only while its local helper is online. From the Relay checkout, start `StartGitHelper.cmd RL D:/Java/Relay relay-gcp` and leave that terminal open. Run one helper per project, giving its project key and the full local checkout path. The helper verifies the checkout's GitHub origin, requires a clean working tree, uses `git pull --ff-only` for Pull, and uses `git push --porcelain` for Push. It does not create commits. The last result appears in the project's Git controls on both phone and computer. Requests remain queued while the helper is offline. The helper requires your existing SSH access to the Relay host.
 
 The always-on web UI runs on a Compute Engine VM (`e2-small`, Frankfurt) while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
 

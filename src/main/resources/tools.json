@@ -336,5 +336,22 @@
       "destructiveHint": false,
       "openWorldHint": false
     }
+  },
+  {
+    "name": "report_git_result",
+    "description": "Internal local Git helper updates the status of a queued pull or push request.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": {"type": "integer"},
+        "key": {"type": "string"},
+        "id": {"type": "string"},
+        "status": {"type": "string"},
+        "message": {"type": "string"}
+      },
+      "required": ["version", "key", "id", "status", "message"],
+      "additionalProperties": false
+    },
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
   }
 ]

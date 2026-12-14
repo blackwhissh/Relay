@@ -115,7 +115,7 @@ class RelayTest {
   @Test
   void mcpEditsAndConflicts() throws Exception {
     assertEquals(
-        7, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
+        8, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
     assertNull(bridge.respond(obj("method", "notifications/initialized")));
     var args = obj("key", "PR", "version", 2, "values", obj("title", "Hello"));
     bridge.call("save_ticket", args);
@@ -128,6 +128,26 @@ class RelayTest {
             .call("read_board", obj("key", "PR"))
             .at("/project/tickets/0/comments/0/text")
             .asText());
+  }
+
+  @Test
+  void localGitRequestsHaveOneClaimAndVisibleResult() throws Exception {
+    change("git_request", "", obj("kind", "pull"));
+    var jobs = p().get("gitRequests");
+    String id = s(jobs.get(0), "id");
+    assertEquals("queued", s(jobs.get(0), "status"));
+    assertThrows(IllegalArgumentException.class,
+        () -> change("git_request", "", obj("kind", "push")));
+    bridge.call("report_git_result",
+        obj("key", "PR", "version", version(store.read("board")),
+            "id", id, "status", "running", "message", ""));
+    bridge.call("report_git_result",
+        obj("key", "PR", "version", version(store.read("board")),
+            "id", id, "status", "passed", "message", "Already up to date"));
+    assertEquals("passed", s(p().get("gitRequests").get(0), "status"));
+    assertEquals("Already up to date", s(p().get("gitRequests").get(0), "message"));
+    change("git_request", "", obj("kind", "push"));
+    assertEquals(2, p().get("gitRequests").size());
   }
 
   @Test

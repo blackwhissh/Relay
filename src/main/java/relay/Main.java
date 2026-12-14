@@ -15,6 +15,14 @@ public class Main {
     Store store = new Store(root.resolve(System.getenv().getOrDefault("RELAY_DATA", "data")));
     switch (mode) {
       case "bridge" -> new Bridge(store).run();
+      case "gitlink" -> {
+        check(options.size() >= 2 && options.size() <= 3,
+            "Use gitlink PROJECT LOCAL_CHECKOUT [SSH_HOST]");
+        String key = options.removeFirst().toUpperCase(Locale.ROOT);
+        Path repo = Path.of(options.removeFirst()).toRealPath();
+        String sshHost = options.isEmpty() ? "relay-gcp" : options.removeFirst();
+        new GitLink(key, repo, sshHost).run();
+      }
       case "queue" -> new Worker(store, new Runner()).queue();
       case "worker" -> {
         check(

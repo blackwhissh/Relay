@@ -192,6 +192,27 @@ class Board {
         t.put("job", "");
         event(p, id + " removed from queue");
       }
+      case "git_request" -> {
+        fields(v, "kind");
+        String kind = field(v, "kind", 4, 4);
+        check(Set.of("pull", "push").contains(kind), "Choose pull or push.");
+        check(!s(p, "repo").isEmpty() && !flag(p, "sample"), "Link a real GitHub repository first.");
+        for (var pending : p.withArray("gitRequests"))
+          check(!s(pending, "status").equals("queued") && !s(pending, "status").equals("running"),
+              "Another Git operation is waiting.");
+        p.withArray("gitRequests").add(obj("id", Auth.random(8), "kind", kind, "status", "queued", "at", now(), "message", ""));
+        event(p, "Requested local Git " + kind);
+      }
+      case "git_result" -> {
+        fields(v, "id status message");
+        String requestId = field(v, "id", 1, 50);
+        String status = field(v, "status", 1, 20);
+        check(Set.of("running", "passed", "failed").contains(status), "Invalid Git result.");
+        var job = find(p.withArray("gitRequests"), "id", requestId);
+        check(s(job, "status").equals(status.equals("running") ? "queued" : "running"), "Git request state changed.");
+        job.put("status", status).put("message", field(v, "message", 0, 1000)).put("updatedAt", now());
+        event(p, "Local Git " + s(job, "kind") + " · " + status);
+      }
       default -> throw new IllegalArgumentException("Unknown board action");
     }
   }
