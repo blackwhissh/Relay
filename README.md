@@ -36,7 +36,7 @@ After registration, open a fresh chat on the same host. Try these prompts.
 - “Show me the changes needed to unblock APP-2.”
 - “In this checkout, pick up queued APP-3. Verify the repository, release the job from the queue, set In progress, implement it and run tests. Add a comment with the result and move it to Review.”
 
-The nine tools can read the board, create and update projects, create or update tickets, add a cycle or comment, enqueue work, cancel waiting jobs, and report local Git results. The adapter uses the board version to reject stale writes. If the board changed, read it again before editing. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
+The ten tools can read the board, create and update projects, create or update tickets, add a cycle or comment, enqueue work, cancel waiting jobs, request local Git operations, and report their results. The adapter uses the board version to reject stale writes. If the board changed, read it again before editing. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
 
 To register Codex manually, build with `mvn verify` and run the following from the Relay folder. The absolute root lets Codex use this workspace from any working directory.
 

@@ -362,6 +362,25 @@
     }
   },
   {
+    "name": "request_git",
+    "description": "Queue a local Git pull or push for the project's online desktop helper.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "integer" },
+        "key": { "type": "string" },
+        "kind": { "type": "string", "enum": ["pull", "push"] }
+      },
+      "required": ["version", "key", "kind"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "report_git_result",
     "description": "Internal local Git helper updates the status of a queued pull or push request.",
     "inputSchema": {

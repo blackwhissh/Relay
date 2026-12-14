@@ -53,6 +53,7 @@ record Bridge(Store store) {
       case "save_ticket" -> request.put("op", "ticket");
       case "queue_tickets" -> request.put("op", "queue");
       case "cancel_queued" -> request.put("op", "cancel");
+      case "request_git" -> request.put("op", "git_request").set("values", pick(args, "kind"));
       case "report_git_result" ->
           request.put("op", "git_result").set("values", pick(args, "id status message"));
       default -> throw new IllegalArgumentException("Unknown tool");

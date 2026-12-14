@@ -174,7 +174,7 @@ class RelayTest {
   @Test
   void mcpEditsAndConflicts() throws Exception {
     assertEquals(
-        9, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
+        10, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
     assertNull(bridge.respond(obj("method", "notifications/initialized")));
     var args = obj("key", "PR", "version", 2, "values", obj("title", "Hello"));
     bridge.call("save_ticket", args);
