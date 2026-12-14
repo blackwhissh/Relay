@@ -23,11 +23,15 @@ record GitLink(String key, Path repo, String host) {
     try (var out = process.getOutputStream()) {
       out.write((request + "\n").getBytes(StandardCharsets.UTF_8));
     }
+    var outputFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+      try { return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip(); }
+      catch (IOException ex) { throw new RuntimeException(ex); }
+    });
     if (!process.waitFor(60, TimeUnit.SECONDS)) {
       process.destroyForcibly();
       throw new IOException("Hosted board did not respond.");
     }
-    var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+    var output = outputFuture.join();
     check(process.exitValue() == 0, "SSH bridge failed. Check the host and key.");
     var response = parse(output);
     var result = response.path("result");
