@@ -15,7 +15,7 @@ record GitLink(String key, Path repo, String host) {
     var command =
         List.of(
             "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host,
-            "RELAY_DATA=/opt/relay/data /opt/jdk/bin/java -jar /opt/relay/relay.jar bridge");
+            "RELAY_DATA=/opt/relay/data", "/opt/jdk/bin/java", "-jar", "/opt/relay/relay.jar", "bridge");
     var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
     var request =
         obj("jsonrpc", "2.0", "id", 1, "method", "tools/call",
