@@ -99,6 +99,8 @@ The project header has **Pull / Push** controls. They create a request on the ho
 
 The always-on web UI runs on a Compute Engine VM (`e2-small`, Frankfurt) while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
 
+See [the hosted dashboard and local worker flow](docs/hosted-worker-flow.md) for the trust boundaries, queue lifecycle, and remaining hosted-worker work.
+
 ### DNS and firewall
 
 1. Create an **A** record `relay.karte.ge` → the VM public IP (currently `34.179.150.76`). If using Cloudflare, set **DNS only** (grey cloud) so Caddy can issue Let’s Encrypt certificates.
