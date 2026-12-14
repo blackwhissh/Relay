@@ -413,7 +413,7 @@ document.addEventListener('click',async e=>{
       case 'gitops':{
         const jobs=p.gitRequests||[],last=jobs.at(-1)
         show('Local Git · '+p.name,`<p class="note">These requests run in a registered checkout on your computer while the local Git helper is online. Pull uses fast-forward only. Push sends existing commits and never creates a commit.</p>
-        ${last?`<p>Last request · ${esc(last.kind)} · ${esc(last.status)}${last.message?' · '+esc(last.message):''}</p>`:''}
+        ${last?`<div class="queuebox stack"><strong>Last request · ${esc(last.kind)} · ${esc(last.status)}</strong><small>Requested: ${esc(last.at||'')} · Updated: ${esc(last.updatedAt||'')}</small>${last.message?`<p class="pre">${esc(last.message)}</p>`:''}</div>`:''}
         <div class="row wrap">${cmd('gitrequest:pull','Request pull','line')}${cmd('gitrequest:push','Request push','primary')}</div>`)
         break
       }

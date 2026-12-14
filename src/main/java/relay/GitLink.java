@@ -77,7 +77,9 @@ record GitLink(String key, Path repo, String host) {
             String output = Runner.git(repo, kind.equals("pull") ? "pull" : "push",
                 kind.equals("pull") ? "--ff-only" : "--porcelain");
             String after = Runner.git(repo, "rev-parse", "--short", "HEAD");
-            String message = (before + " → " + after + " · " + output).strip();
+            String[] commit = Runner.git(repo, "log", "-1", "--format=%cI%n%s").split("\\R", 2);
+            String message = ("Commit: " + after + " · " + (commit.length > 1 ? commit[1] : "(no message)") + "\nDate: " + commit[0]
+                + "\nChange: " + before + " → " + after + "\n" + output).strip();
             update(id, "passed", message.substring(0, Math.min(1000, message.length())));
           } catch (Exception ex) {
             update(id, "failed", ex.getMessage() == null ? "Git command failed." :
