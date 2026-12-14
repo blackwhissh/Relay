@@ -399,6 +399,39 @@ class RelayTest {
   }
 
   @Test
+  void relativeRunFolderResolvesBeforeChangingAgentWorkingDirectory() throws Exception {
+    Path repo = Files.createDirectory(temp.resolve("relative-run-source"));
+    Runner.git(repo, "init");
+    Files.writeString(repo.resolve("a.txt"), "initial");
+    Runner.git(repo, "add", "a.txt");
+    Runner.git(repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+        "commit", "-m", "fixture");
+    Path folder = Path.of("target", "relative run " + java.util.UUID.randomUUID());
+    var stages = new java.util.ArrayList<String>();
+    var runner = new Runner() {
+      void invoke(String exe, Path code, String prompt, Path out, Path schema) throws Exception {
+        assertTrue(code.isAbsolute());
+        assertTrue(out.isAbsolute());
+        assertTrue(Files.isDirectory(out.getParent()));
+        if (schema == null) {
+          Files.writeString(code.resolve("a.txt"), "changed");
+          Files.writeString(out, "Implemented");
+        } else {
+          assertTrue(schema.isAbsolute());
+          assertTrue(Files.isRegularFile(schema));
+          Files.writeString(out, obj("tests_run", true, "verdict", "pass", "evidence", "Verified fixture").toString());
+        }
+      }
+    };
+    var result = runner.execute("Codex", "stub", repo, obj("id", "PR-1"), folder, stages::add);
+    assertEquals("passed", result.state());
+    assertEquals(List.of("Implementing", "Reviewing"), stages);
+    assertTrue(Files.isRegularFile(folder.resolve("implementation.txt")));
+    assertTrue(Files.isRegularFile(folder.resolve("review.json")));
+    assertEquals("initial", Files.readString(repo.resolve("a.txt")));
+  }
+
+  @Test
   void windowsLaunchers() throws Exception {
     for (String name :
         List.of(

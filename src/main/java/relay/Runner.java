@@ -180,6 +180,7 @@ class Runner {
   Result execute(String agent, String exe, Path repo, JsonNode ticket, Path folder,
       java.util.function.Consumer<String> stage)
       throws Exception {
+    folder = folder.toAbsolutePath().normalize();
     Files.createDirectories(folder.getParent());
     Files.createDirectory(folder);
     Path code = folder.resolve("code");
