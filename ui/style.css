@@ -24,3 +24,4 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0}
 .drag-preview{position:fixed;top:0;left:0;z-index:20;max-width:min(300px,70vw);padding:11px 15px;border:1px solid #b9b8e3;border-radius:10px;background:#fff;box-shadow:0 12px 30px #20214330;pointer-events:none;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .drop-target{border-color:#645be9;background:#f4f3ff}
 .drop-before{box-shadow:0 -3px 0 #645be9}
+.worker-state{display:block;color:#575c70;font-size:12px;line-height:1.45;overflow-wrap:anywhere}

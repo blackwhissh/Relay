@@ -389,7 +389,7 @@
   {
     "name": "heartbeat_ticket",
     "description": "Renew a hosted worker ticket lease.",
-    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "tid":{"type":"string"}, "run":{"type":"string"}, "leaseSeconds":{"type":"integer"}}, "required":["version","key","tid","run","leaseSeconds"], "additionalProperties":false },
+    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "tid":{"type":"string"}, "run":{"type":"string"}, "leaseSeconds":{"type":"integer"}, "stage":{"type":"string"}}, "required":["version","key","tid","run","leaseSeconds"], "additionalProperties":false },
     "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
   },
   {

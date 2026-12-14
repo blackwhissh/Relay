@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Executes one hosted-board ticket at a time in an isolated local checkout. */
 record HostedWorker(String key, Path repo, String host, int limit, boolean watch) {
@@ -60,20 +61,25 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
       check(ticket != null, "Hosted claim did not return its ticket.");
       String id = s(ticket, "id");
       var heartbeat = Executors.newSingleThreadScheduledExecutor();
-      heartbeat.scheduleAtFixedRate(() -> {
+      var stage = new AtomicReference<>("Starting");
+      Runnable beat = () -> {
         try {
           var latest = bridge.board();
           bridge.call("heartbeat_ticket", obj("version", version(latest), "key", key, "tid", id,
-              "run", run, "leaseSeconds", 120));
+              "run", run, "leaseSeconds", 120, "stage", stage.get()));
         } catch (Exception ignored) {
           System.err.println("Hosted worker heartbeat failed for " + id);
         }
-      }, 30, 30, TimeUnit.SECONDS);
+      };
+      heartbeat.scheduleAtFixedRate(beat, 0, 30, TimeUnit.SECONDS);
       Runner.Result result;
       try {
         String agent = s(project, "agent").equals("Cursor") ? "Cursor" : "Codex";
         String exe = new Runner().executable(repo, agent);
-        result = new Runner().execute(agent, exe, repo, ticket, Path.of("data", "runs", run));
+        result = new Runner().execute(agent, exe, repo, ticket, Path.of("data", "runs", run), next -> {
+          stage.set(next);
+          heartbeat.execute(beat);
+        });
       } catch (Exception ex) {
         result = new Runner.Result("interrupted", ex.getMessage() == null ? "Worker interrupted." : ex.getMessage());
       } finally { heartbeat.shutdownNow(); }

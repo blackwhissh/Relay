@@ -138,7 +138,8 @@ class GitIssues {
       if (!flag(live, "sync") || !s(live, "repo").equals(repo)) throw new Store.Conflict();
       for (var t : remote) {
         for (var old : live.withArray("tickets")) if (s(old, "id").equals(s(t, "id"))) {
-          for (String field : List.of("job", "result")) if (old.has(field)) t.set(field, old.get(field));
+          for (String field : List.of("job", "result", "run", "worker", "stage", "heartbeatAt", "leaseUntil"))
+            if (old.has(field)) t.set(field, old.get(field));
           break;
         }
       }

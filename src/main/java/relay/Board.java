@@ -230,17 +230,23 @@ class Board {
         }
         check(claimed != null, "No eligible queued ticket.");
         claimed.put("job", "running").put("status", "In progress").put("run", run)
-            .put("worker", worker).put("leaseUntil", Instant.now().plusSeconds(lease).toString());
+            .put("worker", worker).put("stage", "Starting").put("heartbeatAt", now())
+            .put("leaseUntil", Instant.now().plusSeconds(lease).toString());
         event(p, run + " · hosted worker claimed " + s(claimed, "id"));
       }
       case "heartbeat" -> {
-        fields(v, "tid run leaseSeconds");
+        fields(v, "tid run leaseSeconds stage");
         var target = ticket(p, field(v, "tid", 1, 80));
         check(s(target, "run").equals(field(v, "run", 3, 80)) && s(target, "job").equals("running"), "Job ownership changed.");
         int lease = v.path("leaseSeconds").asInt();
         check(lease >= 30 && lease <= 3600, "Invalid lease duration.");
-        target.put("leaseUntil", Instant.now().plusSeconds(lease).toString());
-        event(p, s(target, "id") + " · worker heartbeat");
+        String stage = v.has("stage") ? field(v, "stage", 0, 40) : "";
+        check(stage.isEmpty() || Set.of("Starting", "Implementing", "Reviewing").contains(stage), "Invalid worker stage.");
+        target.put("leaseUntil", Instant.now().plusSeconds(lease).toString()).put("heartbeatAt", now());
+        if (!stage.isEmpty() && !stage.equals(s(target, "stage"))) {
+          ((ObjectNode) target).put("stage", stage);
+          event(p, s(target, "id") + " · " + stage);
+        }
       }
       case "worker_result" -> {
         fields(v, "tid run state note");
@@ -250,10 +256,13 @@ class Board {
         check(Set.of("passed", "failed", "interrupted").contains(state), "Invalid worker result.");
         var targetObject = (ObjectNode) target;
         targetObject.put("job", "");
+        String worker = s(target, "worker"), run = s(target, "run");
         targetObject.remove("run");
         targetObject.remove("worker");
+        targetObject.remove("stage");
+        targetObject.remove("heartbeatAt");
         targetObject.remove("leaseUntil");
-        targetObject.put("status", "Review").set("result", obj("state", state, "at", now(), "note", field(v, "note", 0, 4000)));
+        targetObject.put("status", "Review").set("result", obj("state", state, "at", now(), "note", field(v, "note", 0, 4000), "worker", worker, "run", run, "agent", agent(p)));
         event(p, s(target, "id") + " · hosted worker " + state + " · Awaiting owner review");
       }
       case "recover_ticket" -> {
@@ -264,6 +273,8 @@ class Board {
         target.put("job", "queued");
         target.remove("run");
         target.remove("worker");
+        target.remove("stage");
+        target.remove("heartbeatAt");
         target.remove("leaseUntil");
         event(p, s(target, "id") + " · expired worker lease recovered");
       }

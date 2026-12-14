@@ -42,6 +42,13 @@ const bar=rows=>`<div class="progress"><b style="width:${progress(rows)}%"></b><
 const find=id=>current()?.tickets.find(t=>t.id===id)
 const current=()=>data?.projects.find(p=>p.key===project)
 const agentOf=p=>p?.agent==='Cursor'?'Cursor':'Codex'
+const workerState=(t,p)=>{
+  if(t.job==='queued')return `Queued for ${agentOf(p)} · waiting for a worker`
+  if(t.job!=='running')return ''
+  const stale=t.leaseUntil&&Date.parse(t.leaseUntil)<Date.now()
+  const updated=t.heartbeatAt?` · last heartbeat ${when(t.heartbeatAt)}`:''
+  return `${stale?'Connection stale':'Running'} · ${agentOf(p)} · ${t.worker||'worker'} · ${t.stage||'Starting'}${updated}`
+}
 let data,project='',tab='board',cycle='',search='',filter='All',selecting=false,selected=new Set(),showFilters=false,lane=0,timer,modeTouched=false
 const narrow=matchMedia('(max-width:620px)')
 function toast(message,error=false){
@@ -141,7 +148,7 @@ function card(p,t){
   return `<article ${movable?'data-movable aria-description="Drag to move or use Alt and arrow keys"':''} data-id="${t.id}" class="ticket ${selected.has(t.id)?'picked':''}">
   <div class="split id"><span class="row">${movable?'<span class="grip" aria-hidden="true" title="Drag to move · Alt + arrow keys">⠿</span>':''}${selecting?`<input type="checkbox" aria-label="Select ${t.id}" ${selected.has(t.id)?'checked':''} ${t.ineligible?'disabled':''}>`:''}${t.id}</span>
   <span class="priority ${t.priority}" title="${t.priority} priority"><svg width="16" height="15" viewBox="0 0 16 15" fill="currentColor">${[0,1,2].map(n=>`<rect x="${2+5*n}" y="${10-4*n}" width="3" height="${4+4*n}" rx="1" opacity="${priority>=n?1:.23}"/>`).join('')}</svg></span></div>
-  <h3>${cmd('edit:'+t.id,esc(t.title),'ticket-title')}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
+  <h3>${cmd('edit:'+t.id,esc(t.title),'ticket-title')}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>${queue(t)?`<small class="worker-state">${esc(workerState(t,p))}</small>`:''}
   ${selecting&&t.ineligible?`<small>${esc(t.ineligible)}</small>`:''}
   <div class="cardbottom split"><span class="row ${late?'late':due?'today':''}">${icon('calendar')}${due?'Today':date(t.due)||'No date'}</span><div class="row">${t.steps.length?`<span class="row">${icon('steps')}${t.steps.filter(s=>s.done).length}/${t.steps.length}</span>`:''}${t.comments.length?`<span class="row">${icon('comment')}${t.comments.length}</span>`:''}</div></div>${t.mode==='Agent'&&!queue(t)&&!t.blockedBy.length?cmd('run:'+t.id,icon('auto')+'Run Agent','quick-status run-agent',t.ineligible||'Run this ticket with '+agentOf(p)) : ''}${next?cmd('status:'+t.id+':'+states.indexOf(next),'→ '+next,'quick-status','Move to '+next):''}</article>`
 }
@@ -304,9 +311,9 @@ function ticketForm(t={},index=0){
   const p=current(), locked=queue(t), ci=p.report.checks?.[t.sha], agent=agentOf(p)
   const deps=p.tickets.filter(x=>x.id!==t.id&&(x.status!=='Done'||t.depends?.includes(x.id)))
   modeTouched=!!t.id
-  show(t.id||'New ticket',`${locked?`<div class="note split">${t.job==='queued'?`Waiting for a ${agent} worker.`:`${agent} is working on this ticket.`}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div>`:''}
+  show(t.id||'New ticket',`${locked?`<div class="note split"><span>${esc(workerState(t,p))}</span>${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div>`:''}
   ${t.issueUrl?`<p><a href="${esc(t.issueUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub Issue #${t.issueNumber}</a></p>`:''}
-  ${t.result?`<div class="note pre">Last run · ${esc(t.result.state)}\n${esc(t.result.note)}</div>`:''}
+  ${t.result?`<div class="note pre" id="run-result">Last run · ${esc(t.result.state)} · ${esc(t.result.agent||agent)} · ${esc(t.result.worker||'worker')} · ${esc(t.result.at?when(t.result.at):'')}\n${esc(t.result.note)}</div>`:''}
   <form id="ticket" class="stack" data-tid="${t.id||''}"><fieldset class="stack" style="border:0;margin:0;padding:0;min-width:0" ${locked?'disabled':''}>
   ${field('Title','title',t.title,'required maxlength="150" placeholder="What needs to change?"')}
   ${area('Description','description',t.description,'maxlength="4000" placeholder="Context and scope"')}
@@ -340,8 +347,10 @@ function suggest(){
 }
 function queueView(){
   const rows=data.projects.flatMap(p=>p.tickets.filter(queue).map(t=>[p,t]))
+  const recent=data.projects.flatMap(p=>p.tickets.filter(t=>t.result).map(t=>[p,t])).sort((a,b)=>Date.parse(b[1].result.at)-Date.parse(a[1].result.at)).slice(0,3)
   show('Agent queue',`<div class="note">Queued tickets wait for a worker or a request in a connected agent chat for that project’s preferred tool. You can also copy the brief and paste it into Codex or Cursor in the correct repository.</div>
-  ${rows.map(([p,t])=>`<div class="queuebox stack"><div class="split"><small>${esc(p.name)} · ${t.id} · ${esc(agentOf(p))}</small>${badge(t.job,'purple')}</div><h3>${esc(t.title)}</h3><p class="pre">${esc(t.criteria)}</p><div class="split">${cmd('copy:'+t.id,'Copy brief','primary')}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div></div>`).join('')||'<p class="muted">No tickets are waiting. Use Select tickets on a board to queue work.</p>'}`)
+  ${rows.map(([p,t])=>`<div class="queuebox stack"><div class="split"><small>${esc(p.name)} · ${t.id}</small>${badge(t.job,'purple')}</div><h3>${esc(t.title)}</h3><p class="worker-state">${esc(workerState(t,p))}</p><div class="split">${cmd('copy:'+t.id,'Copy brief','primary')}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div></div>`).join('')||'<p class="muted">No tickets are waiting.</p>'}
+  ${recent.length?`<h3>Recent results</h3>${recent.map(([p,t])=>`<div class="queuebox split"><span>${esc(t.id)} · ${esc(t.title)} · ${esc(t.result.state)} · ${esc(t.result.at?when(t.result.at):'')}</span>${cmd('viewresult:'+t.id,'View result','line')}</div>`).join('')}`:''}`)
 }
 function ticketData(form,f){
   const obj=Object.fromEntries(f)
@@ -433,6 +442,10 @@ document.addEventListener('click',async e=>{
       }
       case 'sample':await change('sample');choose('AT');break
       case 'queue':queueView();break
+      case 'viewresult':{
+        const owner=data.projects.find(x=>x.tickets.some(t=>t.id===k))
+        project=owner.key;render();ticketForm(find(k));break
+      }
       case 'tab':tab=k;selecting=false;selected.clear();render();break
       case 'filters':showFilters=!showFilters;render();break
       case 'filter':filter=k;render();break
@@ -470,11 +483,19 @@ document.addEventListener('click',async e=>{
   }catch(e){toast(e.message,true)}
 },true)
 setInterval(async()=>{
-  if(drag||moving||!data||modal.open||selecting||document.hidden||['INPUT','SELECT'].includes(document.activeElement.tagName))return
+  const queuePanel=modal.open&&modal.querySelector('h2')?.textContent==='Agent queue'
+  const liveTicket=modal.open&&modal.querySelector('#ticket fieldset[disabled]')?.closest('#ticket')
+  const activeRun=data?.projects.some(p=>p.tickets.some(t=>t.job==='running'))
+  if(drag||moving||!data||(modal.open&&!queuePanel&&!liveTicket)||selecting||document.hidden||['INPUT','SELECT'].includes(document.activeElement.tagName))return
   const version=data.version
   try{
     const next=await request('board')
-    if(!drag&&!moving&&!modal.open&&data?.version===version&&(next.version>version||next.today!==data.today)){data=next;render()}
+    if(!drag&&!moving&&data?.version===version&&(next.version>version||next.today!==data.today||queuePanel||liveTicket||activeRun)){
+      const tid=liveTicket?.dataset.tid
+      data=next;render()
+      if(queuePanel)queueView()
+      else if(tid&&find(tid))ticketForm(find(tid))
+    }
   }catch{}
 },15000)
 start().catch(e=>{if(!$('#login')){login();toast(e.message,true)}})
