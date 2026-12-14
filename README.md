@@ -129,8 +129,7 @@ Open [https://relay.karte.ge](https://relay.karte.ge) and sign in. The server se
 
 GitHub Actions in this repo:
 
-- **CI** — `mvn verify` on push and pull requests.
-- **Deploy** — on push to `master`/`main`, builds `relay.jar`, copies it to `/opt/relay`, restarts `relay.service`.
+- **CI and deploy** — one Maven `verify` on pushes to `master`/`main`, followed by deployment of that same `relay.jar`; pull requests run verification only. Use the manual **Deploy** workflow to redeploy on demand.
 
 Repository secrets required for deploy: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key body). Do not store the web passphrase in GitHub.
 
