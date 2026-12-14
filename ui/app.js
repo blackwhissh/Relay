@@ -213,6 +213,7 @@ function endDrag(){
   drag=null
 }
 document.addEventListener('pointerdown',e=>{
+  if(e.target.closest('button,input,select,textarea,a,[contenteditable]'))return
   const card=e.target.closest('.ticket[data-movable]')
   if(!card||moving||drag||!e.isPrimary||e.button!==0)return
   if(e.pointerType!=='mouse'&&!e.target.closest('.grip'))return
