@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.regex.*;
@@ -18,9 +19,24 @@ class GitIssues {
   private static final Pattern FIELD = Pattern.compile("(?m)^Relay ([a-z ]+): (.*)$");
   private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
+  static String token() throws Exception {
+    String value = System.getenv("RELAY_GITHUB_TOKEN");
+    if (value != null && !value.isBlank()) return value;
+    String file = System.getenv().getOrDefault("RELAY_GITHUB_ENV_FILE", "/opt/relay/relay.env");
+    return token(Path.of(file));
+  }
+
+  static String token(Path path) throws Exception {
+    if (Files.isRegularFile(path))
+      for (String line : Files.readAllLines(path, StandardCharsets.UTF_8))
+        if (line.startsWith("RELAY_GITHUB_TOKEN="))
+          return line.substring("RELAY_GITHUB_TOKEN=".length()).strip();
+    return "";
+  }
+
   JsonNode request(String repo, String suffix, String method, JsonNode body) throws Exception {
-    String token = System.getenv("RELAY_GITHUB_TOKEN");
-    check(token != null && !token.isBlank(), "GitHub Issues need RELAY_GITHUB_TOKEN on the Relay server.");
+    String token = token();
+    check(!token.isBlank(), "GitHub Issues need RELAY_GITHUB_TOKEN on the Relay server.");
     var builder = HttpRequest.newBuilder(URI.create("https://api.github.com/repos/" + repo + suffix))
         .timeout(Duration.ofSeconds(20))
         .header("Accept", "application/vnd.github+json")

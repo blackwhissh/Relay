@@ -65,6 +65,14 @@ class RelayTest {
   }
 
   @Test
+  void githubTokenCanBeReadByHostedBridge() throws Exception {
+    var file = temp.resolve("relay.env");
+    Files.writeString(file, "RELAY_HOST=relay.example\nRELAY_GITHUB_TOKEN=github_pat_example\n");
+    assertEquals("github_pat_example", GitIssues.token(file));
+    assertEquals("", GitIssues.token(temp.resolve("absent.env")));
+  }
+
+  @Test
   void githubIssueWritesAreAtomicWithBoard() throws Exception {
     change("project", "", obj("sync", true));
     var issues = new GitIssues() {
