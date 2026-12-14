@@ -138,7 +138,7 @@ function card(p,t){
   const check=p.report.checks?.[t.sha]
   const movable=!selecting&&!queue(t)
   const next=states.indexOf(t.status)<states.length-1?states[states.indexOf(t.status)+1]:''
-  return `<article ${movable?'data-movable aria-description="Drag to move or use Alt and arrow keys"':''} data-id="${t.id}" class="ticket ${selected.has(t.id)?'picked':''}" data-act="edit:${t.id}" role="button" tabindex="0" aria-label="${esc(t.id+' '+t.title)}">
+  return `<article ${movable?'data-movable aria-description="Drag to move or use Alt and arrow keys"':''} data-id="${t.id}" data-ticket="${t.id}" class="ticket ${selected.has(t.id)?'picked':''}" tabindex="0" aria-label="${esc(t.id+' '+t.title)}">
   <div class="split id"><span class="row">${movable?'<span class="grip" aria-hidden="true" title="Drag to move · Alt + arrow keys">⠿</span>':''}${selecting?`<input type="checkbox" aria-label="Select ${t.id}" ${selected.has(t.id)?'checked':''} ${t.ineligible?'disabled':''}>`:''}${t.id}</span>
   <span class="priority ${t.priority}" title="${t.priority} priority"><svg width="16" height="15" viewBox="0 0 16 15" fill="currentColor">${[0,1,2].map(n=>`<rect x="${2+5*n}" y="${10-4*n}" width="3" height="${4+4*n}" rx="1" opacity="${priority>=n?1:.23}"/>`).join('')}</svg></span></div>
   <h3>${esc(t.title)}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
@@ -381,6 +381,18 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('click',async e=>{
   const runButton=e.target.closest('button.run-agent')
   if(runButton){e.preventDefault();e.stopPropagation()}
+  const card=e.target.closest('.ticket[data-ticket]')
+  if(card&&!e.target.closest('button,input')){
+    e.preventDefault()
+    const id=card.dataset.ticket
+    if(selecting){
+      const t=find(id)
+      if(t?.ineligible)toast(t.ineligible,true)
+      else if(selected.has(id))selected.delete(id);else selected.add(id)
+      cards()
+    }else ticketForm(find(id))
+    return
+  }
   const el=e.target.closest('[data-act]')
   if(!el)return
   const parts=el.dataset.act.split(':'),a=parts.shift(),k=parts.shift(),p=current()
