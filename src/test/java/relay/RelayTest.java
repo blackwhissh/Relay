@@ -52,6 +52,8 @@ class RelayTest {
     assertEquals("High", s(imported, "priority"));
     assertEquals("2026-12-18", s(imported, "due"));
     assertEquals(7, imported.path("issueNumber").asInt());
+    issue.put("body", GitIssues.body(local).replace("Relay status: To do", "Relay status: Review"));
+    assertEquals("Review", s(GitIssues.ticket(issue), "status"));
     issue.put("state", "closed").put("title", "[PR-1] Renamed");
     assertEquals("Done", s(GitIssues.ticket(issue), "status"));
     assertEquals("Renamed", s(GitIssues.ticket(issue), "title"));

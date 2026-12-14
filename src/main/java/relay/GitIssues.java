@@ -60,6 +60,11 @@ class GitIssues {
     text.append("<!-- relay-ticket: ").append(encoded).append(" -->\n\n");
     text.append(s(t, "description"));
     if (!s(t, "criteria").isBlank()) text.append("\n\nAcceptance criteria\n\n").append(s(t, "criteria"));
+    text.append("\n\nRelay status: ").append(s(t, "status"));
+    text.append("\nRelay priority: ").append(s(t, "priority"));
+    text.append("\nRelay work type: ").append(s(t, "mode"));
+    if (!s(t, "cycle").isBlank()) text.append("\nRelay cycle: ").append(s(t, "cycle"));
+    if (!s(t, "due").isBlank()) text.append("\nRelay due: ").append(s(t, "due"));
     return text.toString();
   }
 
@@ -72,7 +77,8 @@ class GitIssues {
         "description", "", "criteria", "", "status", "To do", "priority", "Medium", "mode", "Manual",
         "blocker", "", "depends", List.of(), "steps", List.of(), "due", null, "cycle", "", "sha", "",
         "job", "", "comments", List.of());
-    if (encoded.find()) {
+    boolean canonical = encoded.find();
+    if (canonical) {
       try {
         var saved = parse(new String(Base64.getUrlDecoder().decode(encoded.group(1)), StandardCharsets.UTF_8));
         fields(saved, "id description criteria status priority mode blocker depends steps due cycle sha");
@@ -81,15 +87,14 @@ class GitIssues {
       } catch (RuntimeException e) {
         throw new IllegalArgumentException("Invalid Relay ticket metadata on GitHub Issue #" + issue.path("number").asInt());
       }
-    } else {
-      String[] parts = raw.split("(?m)^Acceptance criteria\\s*$", 2);
-      t.put("description", parts[0].replaceFirst("(?s)^<!-- relay-id: .*? -->\\s*", "").strip());
-      if (parts.length > 1) {
-        String criteria = parts[1].split("(?m)^Relay status:", 2)[0].strip();
-        t.put("criteria", criteria);
-      }
-      Matcher field = FIELD.matcher(raw);
-      while (field.find()) {
+    }
+    String visible = canonical ? raw.substring(encoded.end()).strip() :
+        raw.replaceFirst("(?s)^<!-- relay-id: .*? -->\\s*", "").strip();
+    String[] parts = visible.split("(?m)^Acceptance criteria\\s*$", 2);
+    t.put("description", parts[0].split("(?m)^Relay status:", 2)[0].strip());
+    t.put("criteria", parts.length > 1 ? parts[1].split("(?m)^Relay status:", 2)[0].strip() : "");
+    Matcher field = FIELD.matcher(visible);
+    while (field.find()) {
         String name = field.group(1), value = field.group(2).strip();
         switch (name) {
           case "status" -> t.put("status", value);
@@ -98,9 +103,9 @@ class GitIssues {
           case "cycle" -> t.put("cycle", value);
           case "due" -> t.put("due", value);
         }
-      }
     }
     if (s(issue, "state").equals("closed")) t.put("status", "Done");
+    else if (s(t, "status").equals("Done")) t.put("status", "Review");
     t.put("issueNumber", issue.path("number").asInt());
     t.put("issueUrl", s(issue, "html_url"));
     return t;
