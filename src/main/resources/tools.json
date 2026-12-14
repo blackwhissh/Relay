@@ -381,6 +381,24 @@
     }
   },
   {
+    "name": "claim_ticket",
+    "description": "Atomically claim the next eligible queued ticket for a hosted worker.",
+    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "run":{"type":"string"}, "worker":{"type":"string"}, "leaseSeconds":{"type":"integer"}}, "required":["version","key","run","worker","leaseSeconds"], "additionalProperties":false },
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+  },
+  {
+    "name": "heartbeat_ticket",
+    "description": "Renew a hosted worker ticket lease.",
+    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "tid":{"type":"string"}, "run":{"type":"string"}, "leaseSeconds":{"type":"integer"}}, "required":["version","key","tid","run","leaseSeconds"], "additionalProperties":false },
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+  },
+  {
+    "name": "report_ticket_result",
+    "description": "Report a hosted worker result and release its ticket lease.",
+    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "tid":{"type":"string"}, "run":{"type":"string"}, "state":{"type":"string"}, "note":{"type":"string"}}, "required":["version","key","tid","run","state","note"], "additionalProperties":false },
+    "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
+  },
+  {
     "name": "report_git_result",
     "description": "Internal local Git helper updates the status of a queued pull or push request.",
     "inputSchema": {

@@ -5,6 +5,7 @@ import static relay.Json.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 import java.util.*;
+import java.time.Instant;
 import java.util.regex.Pattern;
 
 class Board {
@@ -212,6 +213,48 @@ class Board {
         check(s(job, "status").equals(status.equals("running") ? "queued" : "running"), "Git request state changed.");
         job.put("status", status).put("message", field(v, "message", 0, 1000)).put("updatedAt", now());
         event(p, "Local Git " + s(job, "kind") + " · " + status);
+      }
+      case "claim" -> {
+        fields(v, "run worker leaseSeconds");
+        String run = field(v, "run", 3, 80), worker = field(v, "worker", 1, 120);
+        int lease = v.path("leaseSeconds").asInt();
+        check(lease >= 30 && lease <= 3600, "Invalid lease duration.");
+        ObjectNode claimed = null;
+        for (var candidate : p.get("tickets")) {
+          if (s(candidate, "status").equals("To do") && s(candidate, "job").equals("queued")
+              && blockers(p, candidate).isEmpty() && mode(candidate).equals("Agent")
+              && !s(candidate, "criteria").isBlank()) {
+            claimed = (ObjectNode) candidate;
+            break;
+          }
+        }
+        check(claimed != null, "No eligible queued ticket.");
+        claimed.put("job", "running").put("status", "In progress").put("run", run)
+            .put("worker", worker).put("leaseUntil", Instant.now().plusSeconds(lease).toString());
+        event(p, run + " · hosted worker claimed " + s(claimed, "id"));
+      }
+      case "heartbeat" -> {
+        fields(v, "tid run leaseSeconds");
+        var target = ticket(p, field(v, "tid", 1, 80));
+        check(s(target, "run").equals(field(v, "run", 3, 80)) && s(target, "job").equals("running"), "Job ownership changed.");
+        int lease = v.path("leaseSeconds").asInt();
+        check(lease >= 30 && lease <= 3600, "Invalid lease duration.");
+        target.put("leaseUntil", Instant.now().plusSeconds(lease).toString());
+        event(p, s(target, "id") + " · worker heartbeat");
+      }
+      case "worker_result" -> {
+        fields(v, "tid run state note");
+        var target = ticket(p, field(v, "tid", 1, 80));
+        check(s(target, "run").equals(field(v, "run", 3, 80)) && s(target, "job").equals("running"), "Job ownership changed.");
+        String state = field(v, "state", 1, 20);
+        check(Set.of("passed", "failed", "interrupted").contains(state), "Invalid worker result.");
+        var targetObject = (ObjectNode) target;
+        targetObject.put("job", "");
+        targetObject.remove("run");
+        targetObject.remove("worker");
+        targetObject.remove("leaseUntil");
+        targetObject.put("status", "Review").set("result", obj("state", state, "at", now(), "note", field(v, "note", 0, 4000)));
+        event(p, s(target, "id") + " · hosted worker " + state + " · Awaiting owner review");
       }
       default -> throw new IllegalArgumentException("Unknown board action");
     }

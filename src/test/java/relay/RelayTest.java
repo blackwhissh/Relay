@@ -75,6 +75,20 @@ class RelayTest {
   }
 
   @Test
+  void hostedWorkerClaimHeartbeatAndResultAreOwned() throws Exception {
+    task(obj("mode", "Agent"));
+    bridge.call("queue_tickets", obj("key", "PR", "version", version(store.read("board")), "ids", List.of("PR-1")));
+    var claimed = bridge.call("claim_ticket", obj("key", "PR", "version", version(store.read("board")), "run", "run-1", "worker", "desktop", "leaseSeconds", 60));
+    assertEquals("PR-1", s(ticket(p(), "PR-1"), "id"));
+    assertEquals("running", s(ticket(p(), "PR-1"), "job"));
+    assertThrows(IllegalArgumentException.class, () -> bridge.call("heartbeat_ticket", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "other", "leaseSeconds", 60)));
+    bridge.call("heartbeat_ticket", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-1", "leaseSeconds", 60));
+    bridge.call("report_ticket_result", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-1", "state", "passed", "note", "Tests passed"));
+    assertEquals("Review", s(ticket(p(), "PR-1"), "status"));
+    assertEquals("passed", s(ticket(p(), "PR-1").path("result"), "state"));
+  }
+
+  @Test
   void githubIssueWritesAreAtomicWithBoard() throws Exception {
     change("project", "", obj("sync", true));
     var issues = new GitIssues() {
@@ -184,7 +198,7 @@ class RelayTest {
   @Test
   void mcpEditsAndConflicts() throws Exception {
     assertEquals(
-        10, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
+        13, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
     assertNull(bridge.respond(obj("method", "notifications/initialized")));
     var args = obj("key", "PR", "version", 2, "values", obj("title", "Hello"));
     bridge.call("save_ticket", args);

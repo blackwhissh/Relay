@@ -34,6 +34,8 @@ GitLink helper ── clean, validated checkout ── GitHub repository
 4. The worker creates an isolated run folder, uses the linked repository revision, runs the selected agent and its review, then records the result. A successful or failed run moves the ticket to Review; the owner decides whether to move it to Done.
 5. The current hosted deployment is safe for interactive Codex work and GitLink operations. The existing `RunQueue.cmd` worker still uses a local board, so hosted queue execution needs a hosted-worker adapter before it can claim these tickets.
 
+The hosted bridge now exposes the first adapter protocol operations: `claim_ticket`, `heartbeat_ticket`, and `report_ticket_result`. A claim requires a run ID, worker identity, and 30–3600 second lease. The board records the owner and lease expiry atomically. Heartbeats require the same ticket and run ID. Results require the same owner, release the lease, preserve the result note, and move the ticket to Review. A mismatched run ID is rejected.
+
 ## Local Git Pull and Push
 
 The project’s Pull and Push controls create a short-lived request on the hosted board. `StartGitHelper.cmd` polls through SSH, validates the checkout origin against the project repository, requires a clean working tree, claims the request, and runs `git pull --ff-only` or `git push --porcelain`. It reports `running`, `passed`, or `failed` back to the board. Requests wait safely if the computer is offline.
