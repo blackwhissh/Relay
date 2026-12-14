@@ -143,7 +143,7 @@ function card(p,t){
   <span class="priority ${t.priority}" title="${t.priority} priority"><svg width="16" height="15" viewBox="0 0 16 15" fill="currentColor">${[0,1,2].map(n=>`<rect x="${2+5*n}" y="${10-4*n}" width="3" height="${4+4*n}" rx="1" opacity="${priority>=n?1:.23}"/>`).join('')}</svg></span></div>
   <h3>${esc(t.title)}</h3><div class="row wrap tags">${t.mode==='Agent'?badge('Agent','ai','auto'):badge('Manual','','manual')}${t.blockedBy.length?badge('Blocked','warn','blocked'):''}${queue(t)?badge(t.job,'amber'):''}${t.result?ciBadge(t.result.state==='passed'?'Passed':'Failed'):''}${check?ciBadge(check):''}</div>
   ${selecting&&t.ineligible?`<small>${esc(t.ineligible)}</small>`:''}
-  <div class="cardbottom split"><span class="row ${late?'late':due?'today':''}">${icon('calendar')}${due?'Today':date(t.due)||'No date'}</span><div class="row">${t.steps.length?`<span class="row">${icon('steps')}${t.steps.filter(s=>s.done).length}/${t.steps.length}</span>`:''}${t.comments.length?`<span class="row">${icon('comment')}${t.comments.length}</span>`:''}</div></div>${next?cmd('status:'+t.id+':'+states.indexOf(next),'→ '+next,'quick-status','Move to '+next):''}</article>`
+  <div class="cardbottom split"><span class="row ${late?'late':due?'today':''}">${icon('calendar')}${due?'Today':date(t.due)||'No date'}</span><div class="row">${t.steps.length?`<span class="row">${icon('steps')}${t.steps.filter(s=>s.done).length}/${t.steps.length}</span>`:''}${t.comments.length?`<span class="row">${icon('comment')}${t.comments.length}</span>`:''}</div></div>${t.mode==='Agent'&&!queue(t)?cmd('run:'+t.id,icon('auto')+'Run Agent','quick-status run-agent',t.ineligible||'Run this ticket with '+agentOf(p)) : ''}${next?cmd('status:'+t.id+':'+states.indexOf(next),'→ '+next,'quick-status','Move to '+next):''}</article>`
 }
 function cards(){
   if(!$('#cards'))return
@@ -391,6 +391,18 @@ document.addEventListener('click',async e=>{
         await change('move',{status:target,before:''},k)
         lane=states.indexOf(target)
         toast(k+' moved to '+target)
+        break
+      }
+      case 'run':{
+        e.stopPropagation()
+        const t=find(k)
+        if(!t||t.mode!=='Agent')break
+        if(t.ineligible){toast(t.ineligible,true);break}
+        const agent=agentOf(p)
+        if(!confirm(`Run “${t.title}” with ${agent} now? A connected worker may start immediately and use your ${agent} allowance. You can review the result before marking it Done.`))break
+        await change('queue',{},k)
+        toast(k+' queued for '+agent)
+        queueView()
         break
       }
       case 'applymode':$('#ticket select[name=mode]').value=k;modeTouched=true;suggest();break
