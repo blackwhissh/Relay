@@ -446,7 +446,7 @@ document.addEventListener('click',async e=>{
         }
         break
       case 'confirm':await change('queue',{},'',[...selected]);selected.clear();selecting=false;render();queueView();break
-      case 'confirmrun':await change('queue',{},k);toast(k+' queued for '+agentOf(p));queueView();break
+      case 'confirmrun':await change('queue',{},'', [k]);toast(k+' queued for '+agentOf(p));queueView();break
       case 'cancel':{
         const owner=data.projects.find(x=>x.tickets.some(t=>t.id===k))
         data=await request('change',{op:'cancel',tid:k,key:owner.key,version:data.version})
