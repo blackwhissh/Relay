@@ -363,9 +363,12 @@ class Runner {
         exe,
         code,
         rules
-            + "Implement this ticket. Add or update tests, run them and leave edits in the working"
-            + " tree. End with a short owner-facing summary: what changed, how you verified it, and"
-            + " any gaps. Keep that summary under 600 characters and avoid file dumps or temp paths."
+            + "Implement this ticket. Stay in this checkout only: do not open skill files, MCP"
+            + " catalogs, or the Relay board. Edit only files the ticket needs. Run automated tests"
+            + " only when source or test code changed; docs-only edits need a quick content check"
+            + " instead. End with a short owner-facing summary: what changed, how you verified it,"
+            + " and any gaps. Keep that summary under 600 characters and avoid file dumps or temp"
+            + " paths."
             + brief,
         folder.resolve("implementation.txt"),
         null);
@@ -376,13 +379,17 @@ class Runner {
     Files.writeString(schema, resource("review").toString());
     String reviewPrompt =
         rules
-            + "Independently review all changes including untracked files. Run relevant tests under"
-            + " read-only permissions. Do not modify code. Pass only with successful tests and clear"
-            + " evidence for every criterion. Otherwise use fail or inconclusive."
-            + " For tests needing writable build output, copy the worktree to a temporary directory"
-            + " and test that copy without changing the implementation worktree."
+            + "Independently review the working-tree diff including untracked files. Do not modify"
+            + " code. Do not open skill files, MCP catalogs, or the Relay board. Judge only the"
+            + " code/docs criteria you can verify in this checkout. Draft PR creation, board Review"
+            + " status, and whether a local worker is stopped are handled by the supervisor — do not"
+            + " mark inconclusive for those. Run relevant tests under read-only permissions when"
+            + " source or test code changed; for docs-only edits, verify the text and diff scope."
+            + " Pass with clear evidence for the verifiable criteria. Otherwise use fail or"
+            + " inconclusive. For tests needing writable build output, copy the worktree to a"
+            + " temporary directory and test that copy without changing the implementation worktree."
             + " Put a short owner-facing note in evidence (max 700 characters): what changed in plain"
-            + " language, which tests you ran and their outcome, and any gaps. Do not list every"
+            + " language, which checks you ran and their outcome, and any gaps. Do not list every"
             + " file, method, or temp path."
             + brief
             + adapter.reviewHint(resource("review"));
@@ -418,8 +425,8 @@ class Runner {
   }
 
   /**
-   * Accepts a plain review object or agent envelopes that embed one (Cursor print JSON wraps the
-   * object inside a {@code result} string).
+   * Accepts a plain review object, Cursor print JSON envelopes, or Cursor {@code stream-json} logs
+   * where the review object is nested inside assistant/result event strings.
    */
   static JsonNode parseReview(String raw) throws Exception {
     String text = raw == null ? "" : raw.strip();
@@ -433,9 +440,33 @@ class Runner {
         if (nested != null) return nested;
       }
     }
+    JsonNode fromStream = reviewFromStreamJson(text);
+    if (fromStream != null) return fromStream;
     JsonNode embedded = extractReviewObject(text);
     check(embedded != null, "Review output was not valid JSON.");
     return embedded;
+  }
+
+  /** Walk Cursor stream-json lines and recover a review object from unescaped event fields. */
+  static JsonNode reviewFromStreamJson(String raw) {
+    JsonNode last = null;
+    for (String line : raw.split("\n")) {
+      JsonNode event = tryParse(line.strip());
+      if (event == null || !event.isObject()) continue;
+      String type = s(event, "type");
+      if (type.equals("result") && event.path("result").isTextual()) {
+        JsonNode nested = extractReviewObject(s(event, "result"));
+        if (nested != null) last = nested;
+      }
+      if (type.equals("assistant")) {
+        for (JsonNode part : event.path("message").path("content")) {
+          if (!part.path("text").isTextual()) continue;
+          JsonNode nested = extractReviewObject(s(part, "text"));
+          if (nested != null) last = nested;
+        }
+      }
+    }
+    return last;
   }
 
   static JsonNode reviewObject(JsonNode node) {

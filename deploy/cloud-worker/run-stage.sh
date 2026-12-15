@@ -46,6 +46,11 @@ if [[ "$agent" == Cursor ]]; then
     exit 1
   fi
   cli=(/usr/local/bin/agent -p --force --trust --workspace /job/code --output-format stream-json)
+  # Optional faster/cheaper model for cloud stages (set CURSOR_AGENT_MODEL in relay.env).
+  if [[ -n "${CURSOR_AGENT_MODEL:-}" ]]; then
+    cli+=(--model "$CURSOR_AGENT_MODEL")
+  fi
+
 else
   binds+=("$auth:/auth")
   env_opts+=(-E CODEX_HOME=/auth)

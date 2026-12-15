@@ -171,6 +171,45 @@ class RelayTest {
     assertTrue(flag(nested, "tests_run"));
     assertTrue(s(nested, "evidence").contains("Doc changed"));
 
+    String stream =
+        obj("type", "system", "subtype", "init").toString()
+            + "\n"
+            + obj(
+                    "type",
+                    "assistant",
+                    "message",
+                    obj(
+                        "role",
+                        "assistant",
+                        "content",
+                        List.of(
+                            obj(
+                                "type",
+                                "text",
+                                "text",
+                                obj(
+                                        "verdict",
+                                        "pass",
+                                        "evidence",
+                                        "Stream review ok",
+                                        "tests_run",
+                                        true)
+                                    .toString()))))
+                .toString()
+            + "\n"
+            + obj(
+                    "type",
+                    "result",
+                    "subtype",
+                    "success",
+                    "result",
+                    "Preamble "
+                        + obj("verdict", "pass", "evidence", "Stream review ok", "tests_run", true))
+                .toString();
+    var fromStream = Runner.parseReview(stream);
+    assertEquals("pass", s(fromStream, "verdict"));
+    assertTrue(s(fromStream, "evidence").contains("Stream review ok"));
+
     assertEquals("Cursor", Agents.normalize("cursor"));
     assertEquals(List.of("Codex", "Cursor"), Agents.NAMES);
     assertEquals("Cursor", Agents.adapter("Cursor").id());
