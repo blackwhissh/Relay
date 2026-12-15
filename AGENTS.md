@@ -39,6 +39,10 @@ A ticket is ready for Agent mode only if a fresh clone + this file are enough:
 - Draft PR, board status, and local-worker online/offline are supervisor concerns — do not fail or mark inconclusive for those.
 - Set `tests_run` true when automated tests **or** docs/content checks succeeded.
 
+## Interactive Cloud Agents (owner)
+
+For Cursor Cloud Agents with the hosted board, follow [docs/cloud-agents.md](docs/cloud-agents.md): this repo’s home agent is the **Relay administrator**; each other product repo gets its own long-lived agent. The board does not launch those chats. Preferred agent / queue workers remain optional and separate — do not claim the same ticket in a chat and on a worker.
+
 ## Adding another agent CLI
 
 Register an `Agents.Adapter` in Relay. Workers already inject the same prompts and will pick up this `AGENTS.md`. No per-agent copy of these rules is required.

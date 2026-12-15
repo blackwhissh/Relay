@@ -550,6 +550,14 @@ class RelayTest {
   }
 
   @Test
+  void projectSettingsDescribeCloudAgentHomePattern() throws Exception {
+    String js = Files.readString(Path.of("ui/app.js"));
+    assertTrue(js.contains("one long-lived agent per product repo"));
+    assertTrue(js.contains("not which Cloud Agent chat to open"));
+    assertTrue(Files.isRegularFile(Path.of("docs/cloud-agents.md")));
+  }
+
+  @Test
   void mcpEditsAndConflicts() throws Exception {
     assertEquals(
         14, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());
