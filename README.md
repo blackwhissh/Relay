@@ -19,7 +19,7 @@ Stop the old dashboard, workers and MCP clients and back up the private data fol
 
 ## Preferred agent and work type
 
-- **Preferred agent** is a project setting: Codex or Cursor. Change it whenever you want the other tool to own queued runs and queue labels. Both tools can still talk to the same board through MCP.
+- **Preferred agent** is a project setting drawn from the registered worker list (Codex and Cursor today). Change it whenever you want another tool to own queued runs and queue labels. MCP chat can still use any connected agent on the same board. Add a new CLI by implementing `Agents.Adapter` and appending it to the registry.
 - **Work type** is per ticket: Manual or Agent. Plan generation and new tickets should classify it. Omitting `mode` on create lets the server classify from title, description and criteria. An explicit `mode` always wins. Legacy ticket values of `Codex` are treated as Agent.
 
 ## Working from Codex or Cursor
@@ -99,7 +99,7 @@ The project header has **Pull / Push** controls. They create a request on the ho
 
 The always-on web UI runs on a Compute Engine VM (`e2-small`, Frankfurt) while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
 
-The hosted worker adapter can run one queued ticket locally with `java -jar target/relay.jar hosted-worker RL D:/Java/Relay relay-gcp`. Add `--watch` to keep polling. On Windows, open **StartHostedWorker.cmd** from the Relay folder to run this project in watch mode. It claims through the SSH bridge, renews its lease, runs the configured agent in an isolated folder, and reports the result. Keep the computer awake and the checkout clean.
+The hosted worker adapter can run one queued ticket locally with `java -jar target/relay.jar hosted-worker RL D:/Java/Relay relay-gcp`. Add `--watch` to keep polling. On Windows, open **StartHostedWorker.cmd** from the Relay folder to run this project in watch mode. It claims through the SSH bridge, renews its lease, runs the configured agent in an isolated folder, and reports the result. Keep the computer awake and the checkout clean. For Cursor projects, run `agent login` once (or set `CURSOR_API_KEY`) before starting the worker; the worker refuses to claim tickets while the CLI is logged out.
 
 See [the hosted dashboard and local worker flow](docs/hosted-worker-flow.md) for the trust boundaries, queue lifecycle, and remaining hosted-worker work.
 
@@ -129,7 +129,8 @@ Open [https://relay.karte.ge](https://relay.karte.ge) and sign in. The server se
 
 GitHub Actions in this repo:
 
-- **CI and deploy** — one Maven `verify` on pushes to `master`/`main`, followed by deployment of that same `relay.jar`; pull requests run verification only. Use the manual **Deploy** workflow to redeploy on demand.
+- **CI** — Maven `verify` on pushes and pull requests to `master`/`main`.
+- **Deploy** — on every push to `master`/`main` (and on manual **workflow_dispatch**), verifies, uploads a run-scoped `relay.jar`, installs units, and restarts the service. A single concurrency group prevents overlapping uploads from racing on the VM.
 
 Repository secrets required for deploy: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key body). Do not store the web passphrase in GitHub.
 

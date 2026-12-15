@@ -1,6 +1,8 @@
 name: Deploy
 
 on:
+  push:
+    branches: [master, main]
   workflow_dispatch:
 
 concurrency:
@@ -11,8 +13,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -31,16 +33,23 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy.key
           chmod 600 ~/.ssh/deploy.key
-          printf 'Host relay-deploy\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy.key\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' \
+          printf 'Host relay-deploy\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy.key\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n' \
             "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
       - name: Upload jar and unit files
+        env:
+          RUN_ID: ${{ github.run_id }}
         run: |
+          set -euo pipefail
+          test -f target/relay.jar
           ssh relay-deploy 'sudo mkdir -p /opt/relay/deploy /opt/relay/data && sudo chown -R "$(whoami):$(whoami)" /opt/relay'
-          scp target/relay.jar relay-deploy:/opt/relay/relay.jar.new
-          scp deploy/relay.service deploy/Caddyfile.snippet deploy/setup-oracle.sh \
+          REMOTE_JAR="/opt/relay/relay.jar.${RUN_ID}.new"
+          scp -o ConnectTimeout=30 target/relay.jar "relay-deploy:${REMOTE_JAR}"
+          ssh relay-deploy "test -s '${REMOTE_JAR}'"
+          scp -o ConnectTimeout=30 deploy/relay.service deploy/Caddyfile.snippet deploy/setup-oracle.sh \
             relay-deploy:/opt/relay/deploy/
-          ssh relay-deploy 'chmod +x /opt/relay/deploy/setup-oracle.sh && mv /opt/relay/relay.jar.new /opt/relay/relay.jar'
+          ssh relay-deploy "chmod +x /opt/relay/deploy/setup-oracle.sh && mv '${REMOTE_JAR}' /opt/relay/relay.jar && test -s /opt/relay/relay.jar"
       - name: Install unit and restart
         run: |
+          set -euo pipefail
           ssh relay-deploy 'bash /opt/relay/deploy/setup-oracle.sh'
           ssh relay-deploy 'if [[ -f /opt/relay/data/relay.sqlite ]]; then sudo systemctl restart relay.service && sudo systemctl is-active relay.service; else echo "Jar deployed. Set the passphrase once (see README), then start relay.service."; fi'

@@ -10,39 +10,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
       - name: Verify
         run: mvn -B verify
-      - name: Configure SSH
-        if: github.event_name == 'push'
-        env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-        run: |
-          test -n "$DEPLOY_SSH_KEY"
-          test -n "$DEPLOY_HOST"
-          test -n "$DEPLOY_USER"
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy.key
-          chmod 600 ~/.ssh/deploy.key
-          printf 'Host relay-deploy\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy.key\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n' \
-            "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
-      - name: Upload jar and unit files
-        if: github.event_name == 'push'
-        run: |
-          ssh relay-deploy 'sudo mkdir -p /opt/relay/deploy /opt/relay/data && sudo chown -R "$(whoami):$(whoami)" /opt/relay'
-          scp target/relay.jar relay-deploy:/opt/relay/relay.jar.new
-          scp deploy/relay.service deploy/Caddyfile.snippet deploy/setup-oracle.sh \
-            relay-deploy:/opt/relay/deploy/
-          ssh relay-deploy 'chmod +x /opt/relay/deploy/setup-oracle.sh && mv /opt/relay/relay.jar.new /opt/relay/relay.jar'
-      - name: Install unit and restart
-        if: github.event_name == 'push'
-        run: |
-          ssh relay-deploy 'bash /opt/relay/deploy/setup-oracle.sh'
-          ssh relay-deploy 'if [[ -f /opt/relay/data/relay.sqlite ]]; then sudo systemctl restart relay.service && sudo systemctl is-active relay.service; else echo "Jar deployed. Set the passphrase once (see README), then start relay.service."; fi'
