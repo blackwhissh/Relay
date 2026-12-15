@@ -11,7 +11,11 @@ For projects with GitHub sync enabled, GitHub Issues own ticket content and comm
 
 ## Preferred agent
 
-Each project has an `agent` preference: `Codex` or `Cursor`. Read it from `read_board`. That preference chooses which tool owns queued worker runs and how the board labels the queue. It is not a ticket field. Tell the user to change it in Relay project settings when they want a different default. Do not invent ticket modes named Codex or Cursor.
+Each project has an `agent` preference from the board’s registered worker list (currently Codex and Cursor; see `agents` on `read_board` / the UI payload). That preference chooses which CLI owns queued worker runs and how the board labels the queue. It is not a ticket field. Tell the user to change it in Relay project settings when they want a different default. Do not invent ticket modes named after agents.
+
+## Auto-queue
+
+Projects may enable `autoQueue` (default off). On Local projects only, ready Agent tickets are queued without a separate queue action: Agent mode, To do, non-empty criteria, no blocker, depends Done, not already busy. Enabling Auto-queue backfills every ready To do. Manual tickets are never auto-queued. At most two jobs run per project; independent tickets may run in parallel; High priority is claimed first. Do not turn Auto-queue on unless the owner asked. Do not mark tickets Done from a worker. Hand `queue_tickets` remains available when Auto-queue is off.
 
 ## Create or refine tickets
 

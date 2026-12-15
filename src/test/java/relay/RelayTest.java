@@ -95,6 +95,120 @@ class RelayTest {
   }
 
   @Test
+  void hostedWorkerRetriesTransientReportsAndStopsOnPermanentErrors() throws Exception {
+    var transientCalls = new int[] {0};
+    HostedWorker.attempt("RL-13 · report", 4, 0, () -> {
+      if (++transientCalls[0] < 3) throw new java.io.IOException("Hosted board did not respond.");
+    });
+    assertEquals(3, transientCalls[0]);
+
+    var conflictCalls = new int[] {0};
+    HostedWorker.attempt("RL-13 · report", 4, 0, () -> {
+      if (++conflictCalls[0] == 1)
+        throw new IllegalArgumentException("The board changed on another device. Reload before saving.");
+    });
+    assertEquals(2, conflictCalls[0]);
+
+    var permanentCalls = new int[] {0};
+    var rejected = assertThrows(IllegalArgumentException.class, () -> HostedWorker.attempt("RL-13 · report", 4, 0, () -> {
+      permanentCalls[0]++;
+      throw new IllegalArgumentException("Job ownership changed.");
+    }));
+    assertEquals(1, permanentCalls[0]);
+    assertEquals("Job ownership changed.", rejected.getMessage());
+    assertTrue(HostedWorker.retryable(new IllegalArgumentException("SSH bridge failed: reset")));
+    assertFalse(HostedWorker.retryable(new IllegalArgumentException("Invalid note")));
+
+    String note = HostedWorker.clip("x".repeat(4500));
+    assertEquals(4000, note.codePointCount(0, note.length()));
+    assertTrue(note.endsWith("..."));
+    task(obj("mode", "Agent"));
+    queue("PR-1");
+    bridge.call("claim_ticket", obj("key", "PR", "version", version(store.read("board")), "run", "run-note", "worker", "desktop", "leaseSeconds", 60));
+    var tooLong = assertThrows(IllegalArgumentException.class, () -> bridge.call("report_ticket_result",
+        obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-note", "state", "failed", "note", "x".repeat(4001))));
+    assertEquals("Invalid note", tooLong.getMessage());
+    assertEquals("running", s(ticket(p(), "PR-1"), "job"));
+    bridge.call("report_ticket_result", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-note", "state", "failed", "note", note));
+    assertEquals("Review", s(ticket(p(), "PR-1"), "status"));
+    assertEquals(note, s(ticket(p(), "PR-1").path("result"), "note"));
+  }
+
+  @Test
+  void parseReviewAcceptsPlainAndCursorEnvelopeJson() throws Exception {
+    var plain = Runner.parseReview(obj("verdict", "pass", "evidence", "ok", "tests_run", true).toString());
+    assertEquals("pass", s(plain, "verdict"));
+    assertTrue(flag(plain, "tests_run"));
+
+    String envelope =
+        obj(
+                "type",
+                "result",
+                "subtype",
+                "success",
+                "result",
+                "Notes before the object. "
+                    + obj("verdict", "pass", "evidence", "Doc changed; git diff --check passed", "tests_run", true)
+                    + " trailing text")
+            .toString();
+    var nested = Runner.parseReview(envelope);
+    assertEquals("pass", s(nested, "verdict"));
+    assertTrue(flag(nested, "tests_run"));
+    assertTrue(s(nested, "evidence").contains("Doc changed"));
+
+    assertEquals("Cursor", Agents.normalize("cursor"));
+    assertEquals(List.of("Codex", "Cursor"), Agents.NAMES);
+    assertEquals("Cursor", Agents.adapter("Cursor").id());
+    assertEquals("Codex", Agents.adapter("unknown").id());
+    assertTrue(Agents.adapter("Codex").cloudSupported());
+    assertFalse(Agents.adapter("Cursor").cloudSupported());
+  }
+
+  @Test
+  void cursorProcessUsesVersionedNodeEntrypointOnWindows() throws Exception {
+    assertTrue(Runner.cursorVersionRank("2026.12.10-abc") > Runner.cursorVersionRank("2026.12.9-def"));
+    Path root = temp.resolve("cursor-agent");
+    Path old = Files.createDirectories(root.resolve("versions").resolve("2026.12.9-aaaaaaa"));
+    Path newest = Files.createDirectories(root.resolve("versions").resolve("2026.12.10-bbbbbbb"));
+    Files.writeString(old.resolve("node.exe"), "old");
+    Files.writeString(old.resolve("index.js"), "old");
+    Files.writeString(newest.resolve("node.exe"), "new");
+    Files.writeString(newest.resolve("index.js"), "new");
+    Path shim = Files.writeString(root.resolve("agent.cmd"), "@echo off\r\n");
+    var launch = Runner.cursorProcess(shim.toString());
+    assertEquals(2, launch.size());
+    assertEquals(newest.resolve("node.exe").toAbsolutePath().normalize(), Path.of(launch.get(0)));
+    assertEquals(newest.resolve("index.js").toAbsolutePath().normalize(), Path.of(launch.get(1)));
+    Path plain = Files.writeString(temp.resolve("plain-agent"), "x");
+    assertEquals(List.of(plain.toAbsolutePath().normalize().toString()),
+        Runner.cursorProcess(plain.toString()));
+  }
+
+  @Test
+  void liveActivityIsStoredOnHeartbeatAndClearedWithResult() throws Exception {
+    task(obj("mode", "Agent"));
+    queue("PR-1");
+    bridge.call("claim_ticket", obj("key", "PR", "version", version(store.read("board")), "run", "run-live",
+        "worker", "desktop", "leaseSeconds", 60, "execution", "Local"));
+    assertEquals("Preparing the workspace", s(ticket(p(), "PR-1"), "activity"));
+    bridge.call("heartbeat_ticket", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1",
+        "run", "run-live", "leaseSeconds", 60, "stage", "Implementing", "activity", "Editing the checkout"));
+    assertEquals("Implementing", s(ticket(p(), "PR-1"), "stage"));
+    assertEquals("Editing the checkout", s(ticket(p(), "PR-1"), "activity"));
+    assertThrows(IllegalArgumentException.class, () -> bridge.call("heartbeat_ticket",
+        obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-live",
+            "leaseSeconds", 60, "activity", "Opened D:/Java/Relay/secret.env")));
+    assertEquals("Editing the checkout", s(ticket(p(), "PR-1"), "activity"));
+    assertEquals("Editing the checkout", HostedWorker.phrase("Implementing"));
+    assertEquals("Checking the change", HostedWorker.phrase("Reviewing"));
+    bridge.call("report_ticket_result", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1",
+        "run", "run-live", "state", "passed", "note", "Tests passed"));
+    assertEquals("", s(ticket(p(), "PR-1"), "activity"));
+    assertEquals("passed", s(ticket(p(), "PR-1").path("result"), "state"));
+    assertFalse(s(ticket(p(), "PR-1").path("result"), "at").isBlank());
+  }
+
+  @Test
   void githubIssueWritesAreAtomicWithBoard() throws Exception {
     change("project", "", obj("sync", true));
     var issues = new GitIssues() {
@@ -127,6 +241,75 @@ class RelayTest {
             (old, after) -> issues.apply(old, after, edit)));
     assertEquals(before, version(store.read("board")));
     assertEquals("Issue backed task", s(ticket(p(), "PR-1"), "title"));
+  }
+
+  @Test
+  void githubRefreshKeepsReviewAfterWorkerResult() throws Exception {
+    change("project", "", obj("sync", true));
+    task(obj("mode", "Agent", "title", "Canary", "criteria", "Doc updated"));
+    store.modify(
+        null,
+        b -> {
+          var t = (ObjectNode) ticket(project(b, "PR"), "PR-1");
+          t.put("issueNumber", 11).put("issueUrl", "https://github.com/owner/repo/issues/11");
+        });
+    queue("PR-1");
+    bridge.call(
+        "claim_ticket",
+        obj(
+            "key",
+            "PR",
+            "version",
+            version(store.read("board")),
+            "run",
+            "run-sync",
+            "worker",
+            "desktop",
+            "leaseSeconds",
+            60));
+    var patched = new java.util.concurrent.atomic.AtomicReference<String>();
+    var issues =
+        new GitIssues() {
+          @Override
+          JsonNode request(String repo, String suffix, String method, JsonNode body) {
+            if (method.equals("PATCH")) {
+              patched.set(s(body, "body"));
+              return obj("number", 11, "html_url", "https://github.com/owner/repo/issues/11");
+            }
+            throw new AssertionError(method + " " + suffix);
+          }
+
+          @Override
+          List<ObjectNode> read(String repo) throws Exception {
+            var stale = ((ObjectNode) Board.ticket(p(), "PR-1")).deepCopy();
+            stale.put("status", "To do").put("job", "");
+            stale.remove("result");
+            stale.remove("run");
+            stale.remove("worker");
+            stale.remove("stage");
+            return List.of(stale);
+          }
+        };
+    var report =
+        obj(
+            "op",
+            "worker_result",
+            "key",
+            "PR",
+            "tid",
+            "PR-1",
+            "values",
+            obj("tid", "PR-1", "run", "run-sync", "state", "passed", "note", "ok"));
+    store.modifyExternal(
+        version(store.read("board")),
+        b -> action(b, report),
+        (before, after) -> issues.apply(before, after, report));
+    assertEquals("Review", s(ticket(p(), "PR-1"), "status"));
+    assertTrue(patched.get().contains("Relay status: Review"));
+
+    issues.refresh(store, p());
+    assertEquals("Review", s(ticket(p(), "PR-1"), "status"));
+    assertEquals("passed", s(ticket(p(), "PR-1").path("result"), "state"));
   }
 
   void queue(String... ids) throws Exception {
@@ -186,6 +369,90 @@ class RelayTest {
     assertEquals("Agent", s(ticket(p(), "PR-3"), "mode"));
     queue("PR-1");
     assertTrue(s(p().get("events").get(0), "message").contains("Queued for Cursor"));
+  }
+
+  @Test
+  void autoQueueReadyTicketsAndClaimPriorityCap() throws Exception {
+    assertFalse(flag(p(), "autoQueue"));
+    change(
+        "ticket",
+        "",
+        obj("title", "Implement alpha", "criteria", "Tests pass", "mode", "Agent", "priority", "Low"));
+    change(
+        "ticket",
+        "",
+        obj("title", "Implement beta", "criteria", "Tests pass", "mode", "Agent", "priority", "High"));
+    change(
+        "ticket",
+        "",
+        obj("title", "Approve invoice", "criteria", "Owner confirms", "mode", "Manual"));
+    change("ticket", "", obj("title", "Blocked agent", "criteria", "ok", "mode", "Agent", "blocker", "Waiting"));
+    assertEquals("", s(ticket(p(), "PR-1"), "job"));
+    change("project", "", obj("autoQueue", true));
+    assertTrue(flag(p(), "autoQueue"));
+    assertEquals("queued", s(ticket(p(), "PR-1"), "job"));
+    assertEquals("queued", s(ticket(p(), "PR-2"), "job"));
+    assertEquals("", s(ticket(p(), "PR-3"), "job"));
+    assertEquals("", s(ticket(p(), "PR-4"), "job"));
+    assertTrue(s(p().get("events").get(0), "message").contains("Auto-queued"));
+
+    change("ticket", "PR-4", obj("blocker", ""));
+    assertEquals("queued", s(ticket(p(), "PR-4"), "job"));
+
+    change("project", "", obj("execution", "Cloud", "autoQueue", true));
+    change(
+        "ticket",
+        "",
+        obj("title", "Cloud only agent", "criteria", "ok", "mode", "Agent", "priority", "Medium"));
+    assertEquals("", s(ticket(p(), "PR-5"), "job"));
+    change("project", "", obj("execution", "Local", "autoQueue", true));
+    assertEquals("queued", s(ticket(p(), "PR-5"), "job"));
+
+    bridge.call(
+        "claim_ticket",
+        obj(
+            "key",
+            "PR",
+            "version",
+            version(store.read("board")),
+            "run",
+            "run-hi",
+            "worker",
+            "desktop",
+            "leaseSeconds",
+            60));
+    assertEquals("running", s(ticket(p(), "PR-2"), "job"));
+    bridge.call(
+        "claim_ticket",
+        obj(
+            "key",
+            "PR",
+            "version",
+            version(store.read("board")),
+            "run",
+            "run-mid",
+            "worker",
+            "desktop",
+            "leaseSeconds",
+            60));
+    assertEquals("running", s(ticket(p(), "PR-4"), "job"));
+    assertEquals("queued", s(ticket(p(), "PR-1"), "job"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            bridge.call(
+                "claim_ticket",
+                obj(
+                    "key",
+                    "PR",
+                    "version",
+                    version(store.read("board")),
+                    "run",
+                    "run-3",
+                    "worker",
+                    "desktop",
+                    "leaseSeconds",
+                    60)));
   }
 
   @Test

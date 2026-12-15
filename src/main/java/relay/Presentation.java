@@ -5,6 +5,10 @@ import static relay.Json.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.util.*;
 
 class Presentation {
@@ -26,12 +30,21 @@ class Presentation {
 
   static ObjectNode present(ObjectNode b) {
     b.put("today", today().toString());
+    b.set("agents", JSON.valueToTree(Agents.NAMES));
     for (var p : b.get("projects")) {
       var project = (ObjectNode) p;
       project.put("agent", agent(p));
+      project.put("autoQueue", flag(p, "autoQueue"));
       for (var t : p.get("tickets")) {
         var ticket = (ObjectNode) t;
         ticket.put("mode", mode(t));
+        if (s(t, "job").equals("running") && s(t, "activity").isBlank()
+            && s(t, "run").matches("cloud-[a-f0-9]{16}")) {
+          Path runs = Path.of(System.getenv().getOrDefault("RELAY_CLOUD_ROOT", "/opt/relay-cloud"), "runs");
+          Path log = runs.resolve(s(t, "run")).resolve(s(t, "stage").equals("Reviewing") ? "review.log" : "implementation.log");
+          String seen = latestActivity(log);
+          if (!seen.isBlank()) ticket.put("activity", seen);
+        }
         ticket
             .put("ineligible", reason(p, t))
             .set("blockedBy", JSON.valueToTree(blockers(p, t)));
@@ -42,6 +55,31 @@ class Presentation {
   }
 
   record Tip(long rank, String id, String message) {}
+
+  // Show only known event types. Commands, output and model messages stay on the worker.
+  static String latestActivity(Path log) {
+    try (var channel = Files.newByteChannel(log, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+      long start = Math.max(0, channel.size() - 65536);
+      channel.position(start);
+      ByteBuffer tail = ByteBuffer.allocate(65536);
+      while (tail.hasRemaining() && channel.read(tail) > 0) {}
+      String[] lines = StandardCharsets.UTF_8.decode(tail.flip()).toString().split("\n");
+      for (int i = lines.length - 1; i >= (start == 0 ? 0 : 1); i--) {
+        JsonNode event;
+        try { event = parse(lines[i]); } catch (RuntimeException ignored) { continue; }
+        var item = event.path("item");
+        String type = s(event, "type");
+        if (s(item, "type").equals("file_change") && type.equals("item.completed")) return "Updated files";
+        if (!s(item, "type").equals("command_execution")) continue;
+        if (type.equals("item.started")) return "Running a command";
+        if (type.equals("item.completed") && item.path("exit_code").isInt()) {
+          int exit = item.get("exit_code").intValue();
+          return exit == 0 ? "Command succeeded" : "Command exited with code " + exit;
+        }
+      }
+    } catch (IOException ignored) { /* A stage can be starting or its log may have rotated. */ }
+    return "";
+  }
 
   static JsonNode advice(JsonNode p) {
     var tips = new ArrayList<Tip>();

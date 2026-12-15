@@ -3,6 +3,7 @@ package relay;
 import static relay.Json.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -14,37 +15,20 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
     check(Files.isDirectory(repo), "Choose an existing local checkout.");
     var bridge = new GitLink(key, repo, host);
     System.out.println("Connecting to hosted Relay " + key + " on " + host + "...");
-    JsonNode initial = null;
-    while (initial == null) {
-      try {
-        initial = bridge.board();
-      } catch (Exception ex) {
-        if (!watch) throw ex;
-        System.err.println("Relay connection unavailable: " + ex.getMessage() + ". Retrying in 8 seconds.");
-        Thread.sleep(8000);
-      }
-    }
+    JsonNode initial = connect(bridge);
     Runner.validate(initial.get("project"), repo);
-    String initialAgent = s(initial.get("project"), "agent").equals("Cursor") ? "Cursor" : "Codex";
+    String initialAgent = Agents.normalize(s(initial.get("project"), "agent"));
     System.out.println("Using " + initialAgent + ": " + new Runner().executable(repo, initialAgent));
     System.out.println("Connected. Watching for queued tickets. Press Ctrl+C to stop.");
     int remaining = limit;
     while (remaining > 0) {
-      JsonNode board;
-      try {
-        board = bridge.board();
-      } catch (Exception ex) {
-        if (!watch) throw ex;
-        System.err.println("Hosted board connection failed: " + ex.getMessage() + " Retrying in 8 seconds.");
-        Thread.sleep(8000);
-        continue;
-      }
+      JsonNode board = readBoard(bridge);
       var project = board.get("project");
       Runner.validate(project, repo);
       String run = key + "-" + Auth.random(8), worker = System.getProperty("user.name", "desktop");
       try {
         bridge.call("claim_ticket", obj("version", version(board), "key", key, "run", run,
-            "worker", worker, "leaseSeconds", 120));
+            "worker", worker, "leaseSeconds", 120, "execution", "Local"));
       } catch (Exception ex) {
         if (ex.getMessage() != null && ex.getMessage().contains("No eligible queued ticket")) {
           if (!watch) throw ex;
@@ -52,46 +36,179 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
           Thread.sleep(8000);
           continue;
         }
-        if (!watch) throw ex;
+        if (!watch || !retryable(ex)) {
+          if (!watch) throw ex;
+          System.err.println("Queue request rejected: " + ex.getMessage() + ". Checking again in 8 seconds.");
+          Thread.sleep(8000);
+          continue;
+        }
         System.err.println("Queue request failed: " + ex.getMessage() + ". Retrying in 8 seconds.");
         Thread.sleep(8000);
         continue;
       }
-      var claimed = bridge.board().get("project").path("tickets");
-      JsonNode ticket = null;
-      for (var candidate : claimed) if (s(candidate, "run").equals(run)) { ticket = candidate; break; }
-      check(ticket != null, "Hosted claim did not return its ticket.");
+      JsonNode ticket = claimedTicket(bridge, run);
+      if (ticket == null) {
+        System.err.println(run + " · claim was not visible. Waiting for its lease to expire before claiming again.");
+        if (!watch) throw new IOException("Hosted claim did not return its ticket.");
+        Thread.sleep(130_000);
+        continue;
+      }
       String id = s(ticket, "id");
+      System.out.println(id + " · Starting");
       var heartbeat = Executors.newSingleThreadScheduledExecutor();
       var stage = new AtomicReference<>("Starting");
       Runnable beat = () -> {
         try {
-          var latest = bridge.board();
-          bridge.call("heartbeat_ticket", obj("version", version(latest), "key", key, "tid", id,
-              "run", run, "leaseSeconds", 120, "stage", stage.get()));
+          attempt(id + " · heartbeat", 2, 0, () -> sendHeartbeat(bridge, id, run, stage.get()));
         } catch (Exception ex) {
           if (!heartbeat.isShutdown())
-            System.err.println("Hosted worker heartbeat failed for " + id + ": " + ex.getMessage());
+            System.err.println(id + " · heartbeat " + (retryable(ex) ? "will retry" : "stopped")
+                + ": " + ex.getMessage());
         }
       };
       heartbeat.scheduleAtFixedRate(beat, 0, 30, TimeUnit.SECONDS);
       Runner.Result result;
       try {
-        String agent = s(project, "agent").equals("Cursor") ? "Cursor" : "Codex";
+        String agent = Agents.normalize(s(project, "agent"));
         String exe = new Runner().executable(repo, agent);
         result = new Runner().execute(agent, exe, repo, ticket, Path.of("data", "runs", run), next -> {
           stage.set(next);
+          System.out.println(id + " · " + next);
           heartbeat.execute(beat);
         });
       } catch (Exception ex) {
         result = new Runner.Result("interrupted", ex.getMessage() == null ? "Worker interrupted." : ex.getMessage());
       } finally { heartbeat.shutdownNow(); }
-      var latest = bridge.board();
-      bridge.call("report_ticket_result", obj("version", version(latest), "key", key, "tid", id,
-          "run", run, "state", result.state().equals("error") ? "failed" : result.state(),
-          "note", result.note()));
-      System.out.println(id + " · " + result.state() + " · " + result.note());
+      String state = result.state().equals("passed") || result.state().equals("interrupted") ? result.state() : "failed";
+      report(bridge, id, run, state, clip(result.note()));
       remaining--;
     }
+  }
+
+  private JsonNode connect(GitLink bridge) throws Exception {
+    while (true) {
+      try {
+        return bridge.board();
+      } catch (Exception ex) {
+        if (!watch || !retryable(ex)) throw ex;
+        System.err.println("Relay connection unavailable: " + ex.getMessage() + ". Retrying in 8 seconds.");
+        Thread.sleep(8000);
+      }
+    }
+  }
+
+  private JsonNode readBoard(GitLink bridge) throws Exception {
+    while (true) {
+      try {
+        return bridge.board();
+      } catch (Exception ex) {
+        if (!watch || !retryable(ex)) throw ex;
+        System.err.println("Hosted board connection failed: " + ex.getMessage() + ". Retrying in 8 seconds.");
+        Thread.sleep(8000);
+      }
+    }
+  }
+
+  private JsonNode claimedTicket(GitLink bridge, String run) throws Exception {
+    var found = new AtomicReference<JsonNode>();
+    try {
+      attempt(run + " · claim", 4, watch ? 8_000 : 0, () -> {
+        for (var candidate : bridge.board().get("project").path("tickets"))
+          if (s(candidate, "run").equals(run)) found.set(candidate);
+        if (found.get() == null) throw new IOException("Hosted claim did not return its ticket.");
+      });
+    } catch (Exception ex) {
+      System.err.println(run + " · claim could not be read: " + ex.getMessage());
+      return null;
+    }
+    return found.get();
+  }
+
+  private void sendHeartbeat(GitLink bridge, String id, String run, String stage) throws Exception {
+    var latest = bridge.board();
+    var args = obj("version", version(latest), "key", key, "tid", id,
+        "run", run, "leaseSeconds", 120, "stage", stage, "activity", phrase(stage));
+    try {
+      bridge.call("heartbeat_ticket", args);
+    } catch (IllegalArgumentException ex) {
+      String message = ex.getMessage() == null ? "" : ex.getMessage();
+      if (!message.contains("Unexpected fields") && !message.contains("Invalid activity")) throw ex;
+      args.remove("activity");
+      bridge.call("heartbeat_ticket", args);
+    }
+  }
+
+  static String phrase(String stage) {
+    return switch (stage == null ? "" : stage) {
+      case "Implementing" -> "Editing the checkout";
+      case "Reviewing" -> "Checking the change";
+      default -> "Preparing the workspace";
+    };
+  }
+
+  private void report(GitLink bridge, String id, String run, String state, String note) {
+    try {
+      sendResult(bridge, id, run, state, note);
+      System.out.println(id + " · " + state);
+    } catch (Exception ex) {
+      System.err.println(id + " · report failed: " + ex.getMessage());
+      if (state.equals("interrupted") || retryable(ex)) {
+        System.err.println(id + " · lease left to expire");
+        return;
+      }
+      try {
+        sendResult(bridge, id, run, "interrupted", clip(ex.getMessage()));
+        System.out.println(id + " · interrupted");
+      } catch (Exception again) {
+        System.err.println(id + " · lease left to expire: " + again.getMessage());
+      }
+    }
+  }
+
+  private void sendResult(GitLink bridge, String id, String run, String state, String note) throws Exception {
+    attempt(id + " · report", 4, 8_000, () -> {
+      var latest = bridge.board();
+      bridge.call("report_ticket_result", obj("version", version(latest), "key", key, "tid", id,
+          "run", run, "state", state, "note", clip(note)));
+    });
+  }
+
+  /** Connection drops and version conflicts are worth another attempt. Validation errors are not. */
+  static boolean retryable(Throwable ex) {
+    for (Throwable current = ex; current != null; current = current.getCause()) {
+      if (current instanceof IOException) return true;
+      String message = current.getMessage() == null ? "" : current.getMessage();
+      if (message.contains("changed on another device")
+          || message.contains("SSH bridge failed")
+          || message.contains("Hosted board did not respond")) return true;
+    }
+    return false;
+  }
+
+  static String clip(String note) {
+    String clean = note == null ? "" : note.strip();
+    if (clean.isEmpty()) clean = "Worker finished without a note.";
+    if (clean.codePointCount(0, clean.length()) <= 4000) return clean;
+    return clean.substring(0, clean.offsetByCodePoints(0, 3997)) + "...";
+  }
+
+  static void attempt(String label, int attempts, long delayMillis, Attempt action) throws Exception {
+    Exception last = null;
+    for (int n = 1; n <= attempts; n++) {
+      try {
+        action.run();
+        return;
+      } catch (Exception ex) {
+        last = ex;
+        if (!retryable(ex) || n == attempts) break;
+        System.err.println(label + " failed (" + ex.getMessage() + "). Retry " + n + " of " + (attempts - 1) + ".");
+        if (delayMillis > 0) Thread.sleep(delayMillis);
+      }
+    }
+    if (last != null) throw last;
+  }
+
+  interface Attempt {
+    void run() throws Exception;
   }
 }

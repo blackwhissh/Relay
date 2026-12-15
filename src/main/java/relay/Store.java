@@ -81,13 +81,19 @@ class Store {
   }
 
   ObjectNode modify(Long expected, Consumer<ObjectNode> change) throws SQLException {
+    return modify(expected, change, true);
+  }
+
+  // Liveness updates use the same transaction lock as edits. They do not invalidate
+  // an open ticket form or its Run Agent confirmation on another device.
+  ObjectNode modify(Long expected, Consumer<ObjectNode> change, boolean bumpVersion) throws SQLException {
     return write(
         db -> {
           var b = get(db, "board");
           long v = version(b);
           if (expected != null && expected != v) throw new Conflict();
           change.accept(b);
-          b.put("version", Math.incrementExact(v));
+          if (bumpVersion) b.put("version", Math.incrementExact(v));
           put(db, "board", b);
           return b;
         });

@@ -15,6 +15,7 @@ public class Main {
     Store store = new Store(root.resolve(System.getenv().getOrDefault("RELAY_DATA", "data")));
     switch (mode) {
       case "bridge" -> new Bridge(store).run();
+      case "cloud-worker" -> new CloudWorker(store, Path.of(System.getenv().getOrDefault("RELAY_CLOUD_ROOT", "/opt/relay-cloud"))).run();
       case "gitlink" -> {
         check(options.size() >= 2 && options.size() <= 3,
             "Use gitlink PROJECT LOCAL_CHECKOUT [SSH_HOST]");

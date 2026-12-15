@@ -18,7 +18,7 @@ record Worker(Store store, Runner runner) {
     List<JsonNode> choices = new ArrayList<>();
     for (var p : store.read("board").get("projects")) {
       var jobs = queued(p);
-      if (flag(p, "sample") || jobs.isEmpty()) continue;
+      if (flag(p, "sample") || s(p, "execution").equals("Cloud") || jobs.isEmpty()) continue;
       choices.add(p);
       System.out.println(
           choices.size() + ". " + s(p, "name") + " " + s(p, "repo") + " [" + agent(p) + "]");
@@ -65,6 +65,7 @@ record Worker(Store store, Runner runner) {
 
   void run(String key, Path repo, int limit, boolean watch, String recover) throws Exception {
     var initial = project(store.read("board"), key);
+    check(!s(initial, "execution").equals("Cloud"), "This project uses the cloud worker.");
     if (!recover.isEmpty()) {
       var t = ticket(initial, recover);
       finish(
@@ -97,6 +98,7 @@ record Worker(Store store, Runner runner) {
             version(before),
             b -> {
               var live = project(b, key);
+              check(!s(live, "execution").equals("Cloud"), "This project uses the cloud worker.");
               var target = ticket(live, id);
               target.put("job", "");
               check(reason(live, target).isEmpty(), "Job no longer eligible.");

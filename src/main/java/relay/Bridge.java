@@ -31,7 +31,7 @@ record Bridge(Store store) {
       if (!key.isEmpty()) return result.set("project", Board.project(b, key));
       var summaries = result.putArray("projects");
       for (var p : b.get("projects")) {
-        var summary = pick(p, "key name repo sample sync agent advice gitRequests");
+        var summary = pick(p, "key name repo sample sync autoQueue agent advice gitRequests");
         var queue = summary.putArray("queue");
         int open = 0;
         for (var t : p.get("tickets")) {
@@ -47,15 +47,15 @@ record Bridge(Store store) {
       case "create_project" ->
           request.put("op", "new").set("values", pick(args, "key name description plan agent"));
       case "update_project" ->
-          request.put("op", "project").set("values", pick(args, "name description plan agent repo sync"));
+          request.put("op", "project").set("values", pick(args, "name description plan agent repo sync execution autoQueue"));
       case "add_cycle" -> request.put("op", "cycle").set("values", pick(args, "name start end"));
       case "add_comment" -> request.put("op", "comment").set("values", pick(args, "text"));
       case "save_ticket" -> request.put("op", "ticket");
       case "queue_tickets" -> request.put("op", "queue");
       case "cancel_queued" -> request.put("op", "cancel");
       case "request_git" -> request.put("op", "git_request").set("values", pick(args, "kind"));
-      case "claim_ticket" -> request.put("op", "claim").set("values", pick(args, "run worker leaseSeconds"));
-      case "heartbeat_ticket" -> request.put("op", "heartbeat").set("values", pick(args, "tid run leaseSeconds stage"));
+      case "claim_ticket" -> request.put("op", "claim").set("values", pick(args, "run worker leaseSeconds execution"));
+      case "heartbeat_ticket" -> request.put("op", "heartbeat").set("values", pick(args, "tid run leaseSeconds stage activity"));
       case "report_ticket_result" -> request.put("op", "worker_result").set("values", pick(args, "tid run state note"));
       case "recover_ticket" -> request.put("op", "recover_ticket").set("values", pick(args, "tid"));
       case "report_git_result" ->

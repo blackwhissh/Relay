@@ -20,6 +20,7 @@ Stop the old dashboard, workers and MCP clients and back up the private data fol
 ## Preferred agent and work type
 
 - **Preferred agent** is a project setting drawn from the registered worker list (Codex and Cursor today). Change it whenever you want another tool to own queued runs and queue labels. MCP chat can still use any connected agent on the same board. Add a new CLI by implementing `Agents.Adapter` and appending it to the registry.
+- **Auto-queue** is a project setting (default off). On Local projects it queues every ready Agent To do when enabled or when a ticket becomes ready: Agent mode, criteria set, no blockers, depends Done. Manual tickets are never auto-queued. At most two jobs run at once; High priority is claimed first. Cloud auto-queue waits until RL-12.
 - **Work type** is per ticket: Manual or Agent. Plan generation and new tickets should classify it. Omitting `mode` on create lets the server classify from title, description and criteria. An explicit `mode` always wins. Legacy ticket values of `Codex` are treated as Agent.
 
 ## Working from Codex or Cursor

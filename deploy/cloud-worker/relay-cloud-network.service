@@ -1,0 +1,13 @@
+[Unit]
+Description=Relay cloud container network isolation
+After=docker.service
+Requires=docker.service
+Before=relay-cloud-worker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/relay-cloud/network.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

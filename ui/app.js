@@ -41,13 +41,21 @@ const progress=list=>list.length?Math.round(list.filter(t=>t.status==='Done').le
 const bar=rows=>`<div class="progress"><b style="width:${progress(rows)}%"></b></div>`
 const find=id=>current()?.tickets.find(t=>t.id===id)
 const current=()=>data?.projects.find(p=>p.key===project)
-const agentOf=p=>p?.agent==='Cursor'?'Cursor':'Codex'
+const agentNames=()=>Array.isArray(data?.agents)&&data.agents.length?data.agents:['Codex','Cursor']
+const agentOf=p=>{const names=agentNames();return names.includes(p?.agent)?p.agent:names[0]}
+const cloudStatus=p=>{
+  if(p.execution!=='Cloud')return 'Local worker · computer must be online'
+  const w=p.cloudWorker
+  if(!w||Date.now()-Date.parse(w.at)>90000)return 'Cloud worker offline · queued work will wait'
+  return `Cloud worker · ${w.state}`
+}
 const workerState=(t,p)=>{
-  if(t.job==='queued')return `Queued for ${agentOf(p)} · waiting for a worker`
+  if(t.job==='queued')return `Queued for ${agentOf(p)} · ${cloudStatus(p)}`
   if(t.job!=='running')return ''
   const stale=t.leaseUntil&&Date.parse(t.leaseUntil)<Date.now()
-  const updated=t.heartbeatAt?` · last heartbeat ${when(t.heartbeatAt)}`:''
-  return `${stale?'Connection stale':'Running'} · ${agentOf(p)} · ${t.worker||'worker'} · ${t.stage||'Starting'}${updated}`
+  const missing=!t.heartbeatAt
+  const updated=t.heartbeatAt?` · Updated ${when(t.heartbeatAt)}`:''
+  return [stale||missing?'Disconnected':t.stage||'Starting',agentOf(p),t.worker,t.activity].filter(Boolean).join(' · ')+updated
 }
 let data,project='',tab='board',cycle='',search='',filter='All',selecting=false,selected=new Set(),showFilters=false,lane=0,timer,modeTouched=false
 const narrow=matchMedia('(max-width:620px)')
@@ -115,9 +123,12 @@ function overview(){
   ${!data.projects.some(p=>p.key==='AT')?cmd('sample','Explore the Atlas example','line'):''}</div>`
 }
 function detail(p){
+  const active=p.tickets.filter(queue), running=active.find(t=>t.job==='running')
+  const summary=running?`${running.id} · ${running.stage||'Starting'}${active.length>1?' · '+(active.length-1)+' more':''}`:active.length?active.length+' queued':cloudStatus(p)
   return `<div class="row project-head">${token(p)}<div class="grow"><div class="row wrap"><h1>${esc(p.name)}</h1>${p.sample?badge('Example'):''}${badge(agentOf(p),'ai','auto')}</div><p class="desc">${esc(p.description)}</p></div>
   <div class="row">${p.repo?cmd('gitops',icon('git')+'Pull / Push','line repo','Local Git controls'):''}${cmd('settings',icon('git')+'GitHub <span class="dot '+(p.sync?'on':'')+'"></span>'+(p.sync?'On':'Off'),'line repo','GitHub sync settings')}${cmd('settings',icon('settings'),'square line','Edit project')}</div></div>
   <nav class="tabs row">${[['board','Board'],['plan','Plan & cycles'],['pulse','Reviews']].map(([k,label])=>cmd('tab:'+k,icon(k)+label+(k==='pulse'&&p.advice.length?' <small>'+p.advice.length+'</small>':''),tab===k?'chosen':'')).join('')}</nav>
+  ${cmd('queue',icon('pulse')+'<strong>Agent activity</strong><span>'+esc(summary)+'</span>'+icon('arrow'),'agent-activity')}
   ${tab==='plan'?planning(p):tab==='pulse'?review(p):boardView(p)}`
 }
 function boardView(p){
@@ -297,8 +308,12 @@ function projectForm(p={}){
   ${field('Ticket prefix','key',p.key,'required maxlength="8" minlength="2" placeholder="APP" '+(p.key?'readonly':''))}
   ${area('Description','description',p.description,'maxlength="2000" placeholder="What are you building?"')}
   ${area('Project plan','plan',p.plan,'maxlength="6000" rows="4" placeholder="List milestones or next steps"')}
-  ${pick('Preferred agent','agent',['Codex','Cursor'],agentOf(p))}
-  <div class="footnote">Codex and Cursor share the same board through MCP. This preference picks which tool runs queued work and how the queue is labeled.</div>
+  ${pick('Preferred agent','agent',agentNames(),agentOf(p))}
+  ${pick('Run tickets on','execution',['Local','Cloud'],p.execution||'Local')}
+  <div class="note">${esc(cloudStatus(p))}</div>
+  <label class="check"><input type="checkbox" name="autoQueue" ${p.autoQueue?'checked':''}>Auto-queue ready Agent tickets</label>
+  <div class="footnote">When on (Local only), every ready Agent To do is queued: Agent mode, criteria set, no blockers, depends Done. Up to two may run at once; High priority first. Manual tickets are never auto-queued. Turning this on backfills current ready tickets and uses agent allowance when a worker is online.</div>
+  <div class="footnote">Worker agents are registered in the Relay service. This preference picks which CLI runs queued tickets and how the queue is labeled; MCP chat can still use any connected agent on the same board.</div>
   <div class="divider stack">${field('GitHub repository','repo',p.repo,'placeholder="owner/repository"')}
   <label class="check"><input type="checkbox" name="sync" ${p.sync?'checked':''}>Enable hourly GitHub sync</label>
   <div class="footnote">Relay reads recent commits and checks while the app runs. Changing repositories clears linked commit IDs. Private repositories need a server token.</div></div>
@@ -313,7 +328,7 @@ function ticketForm(t={},index=0){
   modeTouched=!!t.id
   show(t.id||'New ticket',`${locked?`<div class="note split"><span>${esc(workerState(t,p))}</span>${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div>`:''}
   ${t.issueUrl?`<p><a href="${esc(t.issueUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub Issue #${t.issueNumber}</a></p>`:''}
-  ${t.result?`<div class="note pre" id="run-result">Last run · ${esc(t.result.state)} · ${esc(t.result.agent||agent)} · ${esc(t.result.worker||'worker')} · ${esc(t.result.at?when(t.result.at):'')}\n${esc(t.result.note)}</div>`:''}
+  ${t.result?`<div class="note pre" id="run-result">Last run · ${esc(t.result.state)} · ${esc(t.result.agent||agent)} · ${esc(t.result.worker||'worker')} · ${esc(t.result.at?when(t.result.at):'')}\n${esc(t.result.note)}${/^https:\/\/github\.com\//.test(t.result.url||'')?`<p><a href="${esc(t.result.url)}" target="_blank" rel="noopener noreferrer">Review changes on GitHub</a></p>`:''}</div>`:''}
   <form id="ticket" class="stack" data-tid="${t.id||''}"><fieldset class="stack" style="border:0;margin:0;padding:0;min-width:0" ${locked?'disabled':''}>
   ${field('Title','title',t.title,'required maxlength="150" placeholder="What needs to change?"')}
   ${area('Description','description',t.description,'maxlength="4000" placeholder="Context and scope"')}
@@ -348,8 +363,7 @@ function suggest(){
 function queueView(){
   const rows=data.projects.flatMap(p=>p.tickets.filter(queue).map(t=>[p,t]))
   const recent=data.projects.flatMap(p=>p.tickets.filter(t=>t.result).map(t=>[p,t])).sort((a,b)=>Date.parse(b[1].result.at)-Date.parse(a[1].result.at)).slice(0,3)
-  show('Agent queue',`<div class="note">Queued tickets wait for a worker or a request in a connected agent chat for that project’s preferred tool. You can also copy the brief and paste it into Codex or Cursor in the correct repository.</div>
-  ${rows.map(([p,t])=>`<div class="queuebox stack"><div class="split"><small>${esc(p.name)} · ${t.id}</small>${badge(t.job,'purple')}</div><h3>${esc(t.title)}</h3><p class="worker-state">${esc(workerState(t,p))}</p><div class="split">${cmd('copy:'+t.id,'Copy brief','primary')}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div></div>`).join('')||'<p class="muted">No tickets are waiting.</p>'}
+  show('Agent queue',`${rows.map(([p,t])=>`<div class="queuebox stack"><div class="split"><small>${esc(p.name)} · ${esc(t.id)}</small>${badge(t.job==='running'?'Running':'Queued','purple')}</div><h3>${esc(t.title)}</h3><p class="worker-state">${esc(workerState(t,p))}</p><div class="row wrap">${cmd('viewresult:'+t.id,'Open ticket','primary')}${t.job==='queued'?cmd('cancel:'+t.id,'Cancel job','line'):''}</div></div>`).join('')||'<p class="muted">No active runs.</p>'}
   ${recent.length?`<h3>Recent results</h3>${recent.map(([p,t])=>`<div class="queuebox split"><span>${esc(t.id)} · ${esc(t.title)} · ${esc(t.result.state)} · ${esc(t.result.at?when(t.result.at):'')}</span>${cmd('viewresult:'+t.id,'View result','line')}</div>`).join('')}`:''}`)
 }
 function ticketData(form,f){
@@ -366,7 +380,7 @@ document.addEventListener('submit',async e=>{
   try{
     if(form.id==='login'){await request('login',v);await start()}
     if(form.id==='project'){
-      v.sync=f.has('sync');v.key=v.key.toUpperCase().trim()
+      v.sync=f.has('sync');v.autoQueue=f.has('autoQueue');v.key=v.key.toUpperCase().trim()
       if(!/^[A-Z][A-Z0-9]{1,7}$/.test(v.key))throw Error('Use 2–8 letters or digits, starting with a letter.')
       const edit=!!form.elements.key.readOnly
       await change(edit?'project':'new',v)
@@ -482,20 +496,28 @@ document.addEventListener('click',async e=>{
     }
   }catch(e){toast(e.message,true)}
 },true)
+let lastBoardCheck=0, polling=false, lastHealth=''
 setInterval(async()=>{
   const queuePanel=modal.open&&modal.querySelector('h2')?.textContent==='Agent queue'
   const liveTicket=modal.open&&modal.querySelector('#ticket fieldset[disabled]')?.closest('#ticket')
-  const activeRun=data?.projects.some(p=>p.tickets.some(t=>t.job==='running'))
-  if(drag||moving||!data||(modal.open&&!queuePanel&&!liveTicket)||selecting||document.hidden||['INPUT','SELECT'].includes(document.activeElement.tagName))return
+  const activeRun=data?.projects.some(p=>p.tickets.some(queue))
+  if(drag||moving||!data||(modal.open&&!queuePanel&&!liveTicket)||selecting||document.hidden||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)||modal.querySelector('#comment textarea')?.value)return
   const version=data.version
+  if(polling||Date.now()-lastBoardCheck<(activeRun||queuePanel?3500:14000))return
+  polling=true;lastBoardCheck=Date.now()
   try{
     const next=await request('board')
-    if(!drag&&!moving&&data?.version===version&&(next.version>version||next.today!==data.today||queuePanel||liveTicket||activeRun)){
+    const health=next.projects.map(p=>[cloudStatus(p),...p.tickets.filter(queue).map(t=>workerState(t,p))]).flat().join('|')
+    const samePanel=queuePanel?modal.open&&modal.querySelector('h2')?.textContent==='Agent queue':liveTicket?liveTicket.isConnected:!modal.open
+    if(!drag&&!moving&&samePanel&&data?.version===version&&(next.version>version||next.today!==data.today||health!==lastHealth)){
+      lastHealth=health
       const tid=liveTicket?.dataset.tid
+      const scroll=modal.scrollTop, focus=document.activeElement?.dataset.act
       data=next;render()
       if(queuePanel)queueView()
       else if(tid&&find(tid))ticketForm(find(tid))
+      if(modal.open){modal.scrollTop=scroll;if(focus)modal.querySelector(`[data-act="${CSS.escape(focus)}"]`)?.focus({preventScroll:true})}
     }
-  }catch{}
-},15000)
+  }catch{}finally{polling=false}
+},4000)
 start().catch(e=>{if(!$('#login')){login();toast(e.message,true)}})

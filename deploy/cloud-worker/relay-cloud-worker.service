@@ -1,0 +1,23 @@
+[Unit]
+Description=Relay isolated cloud ticket worker
+After=network-online.target docker.service relay.service
+Requires=docker.service relay-cloud-network.service
+After=relay-cloud-network.service
+
+[Service]
+Type=simple
+User=User
+Group=User
+WorkingDirectory=/opt/relay-cloud
+Environment=RELAY_DATA=/opt/relay/data
+Environment=RELAY_CLOUD_ROOT=/opt/relay-cloud
+EnvironmentFile=/opt/relay/relay.env
+ExecStart=/opt/jdk/bin/java -Xms16m -Xmx128m -XX:+UseSerialGC -jar /opt/relay-cloud/relay.jar cloud-worker
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=75
+KillSignal=SIGTERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

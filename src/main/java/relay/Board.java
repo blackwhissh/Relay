@@ -35,8 +35,7 @@ class Board {
   }
 
   static String agent(JsonNode p) {
-    String value = s(p, "agent");
-    return value.equals("Cursor") ? "Cursor" : "Codex";
+    return Agents.normalize(s(p, "agent"));
   }
 
   static String mode(JsonNode t) {
@@ -50,6 +49,14 @@ class Board {
     if (SENSITIVE.matcher(text).find()) return "Manual";
     if (CODE.matcher(text).find() && !s(t, "criteria").isBlank()) return "Agent";
     return "Manual";
+  }
+
+  /** Short status for the board. Rejects paths, URLs and command-looking text. */
+  static String activity(JsonNode v) {
+    String text = field((ObjectNode) v, "activity", 0, 80);
+    check(!text.contains("/") && !text.contains("\\") && !text.contains("://") && !text.contains("`"),
+        "Invalid activity");
+    return text;
   }
 
   static void event(ObjectNode p, String message) {
@@ -73,13 +80,52 @@ class Board {
     return s(t, "criteria").isBlank() ? "Add acceptance criteria first" : "";
   }
 
+  /** Auto-queue is Local-only until cloud execution is approved (RL-12). */
+  static boolean autoQueueEnabled(JsonNode p) {
+    return flag(p, "autoQueue")
+        && !flag(p, "sample")
+        && s(p, "execution").equals("Local");
+  }
+
+  static int runningCount(JsonNode p) {
+    int n = 0;
+    for (var t : p.get("tickets")) if (s(t, "job").equals("running")) n++;
+    return n;
+  }
+
+  static int priorityRank(JsonNode t) {
+    return switch (s(t, "priority")) {
+      case "High" -> 0;
+      case "Low" -> 2;
+      default -> 1;
+    };
+  }
+
+  /** Queue every ready Agent ticket when Auto-queue is on (backfill + create/edit). */
+  static void enqueueReady(ObjectNode p) {
+    if (!autoQueueEnabled(p)) return;
+    var ids = new ArrayList<String>();
+    for (var row : p.get("tickets")) {
+      var t = (ObjectNode) row;
+      if (!reason(p, t).isEmpty()) continue;
+      t.put("job", "queued");
+      t.remove("result");
+      ids.add(s(t, "id"));
+    }
+    if (!ids.isEmpty()) event(p, "Auto-queued for " + agent(p) + " · " + String.join(", ", ids));
+  }
+
   static void settings(ObjectNode p, ObjectNode v) {
-    fields(v, "key name description repo sync plan agent");
+    fields(v, "key name description repo sync plan agent execution autoQueue");
     var before = s(p, "repo");
     boolean sync = flag(p, "sync");
     String key = s(p, "key");
     p.setAll(v);
     if (!p.has("agent") || s(p, "agent").isBlank()) p.put("agent", "Codex");
+    if (!p.has("execution")) p.put("execution", "Local");
+    if (!p.has("autoQueue")) p.put("autoQueue", false);
+    check(Set.of("Local", "Cloud").contains(s(p, "execution")), "Choose Local or Cloud execution.");
+    check(p.get("autoQueue").isBoolean(), "Auto-queue must be true or false.");
     check(
         field(p, "key", 2, 8).matches("[A-Z][A-Z0-9]+")
             && (key.isEmpty() || key.equals(s(p, "key"))),
@@ -87,7 +133,8 @@ class Board {
     field(p, "name", 1, 65);
     field(p, "description", 0, 2000);
     field(p, "plan", 0, 6000);
-    check(Set.of("Codex", "Cursor").contains(s(p, "agent")), "Preferred agent must be Codex or Cursor");
+    check(Agents.known(s(p, "agent")), "Preferred agent must be one of " + Agents.NAMES);
+    p.put("agent", Agents.normalize(s(p, "agent")));
     String repo = field(p, "repo", 0, 140);
     check(
         p.get("sync").isBoolean()
@@ -129,6 +176,8 @@ class Board {
                 "",
                 "sync",
                 false,
+                "autoQueue",
+                false,
                 "agent",
                 "Codex",
                 "sample",
@@ -145,6 +194,7 @@ class Board {
                 List.of());
         settings(p, v);
         event(p, "Project created");
+        enqueueReady(p);
       }
       for (var other : b.get("projects"))
         check(!other.get("key").equals(p.get("key")), "Project key already taken.");
@@ -156,6 +206,7 @@ class Board {
       case "project" -> {
         settings(p, v);
         event(p, "Project settings updated");
+        enqueueReady(p);
       }
       case "cycle" -> {
         fields(v, "name start end");
@@ -215,27 +266,35 @@ class Board {
         event(p, "Local Git " + s(job, "kind") + " · " + status);
       }
       case "claim" -> {
-        fields(v, "run worker leaseSeconds");
+        fields(v, "run worker leaseSeconds execution");
+        String execution = v.has("execution") ? s(v, "execution") : "Local";
+        check(Set.of("Local", "Cloud").contains(execution), "Invalid execution location.");
+        check(execution.equals(p.path("execution").asText("Local")), "Project uses another execution location.");
         String run = field(v, "run", 3, 80), worker = field(v, "worker", 1, 120);
         int lease = v.path("leaseSeconds").asInt();
         check(lease >= 30 && lease <= 3600, "Invalid lease duration.");
+        check(runningCount(p) < 2, "No eligible queued ticket.");
         ObjectNode claimed = null;
         for (var candidate : p.get("tickets")) {
           if (s(candidate, "status").equals("To do") && s(candidate, "job").equals("queued")
               && blockers(p, candidate).isEmpty() && mode(candidate).equals("Agent")
               && !s(candidate, "criteria").isBlank()) {
-            claimed = (ObjectNode) candidate;
-            break;
+            if (claimed == null
+                || priorityRank(candidate) < priorityRank(claimed)
+                || (priorityRank(candidate) == priorityRank(claimed)
+                    && s(candidate, "id").compareTo(s(claimed, "id")) < 0))
+              claimed = (ObjectNode) candidate;
           }
         }
         check(claimed != null, "No eligible queued ticket.");
         claimed.put("job", "running").put("status", "In progress").put("run", run)
-            .put("worker", worker).put("stage", "Starting").put("heartbeatAt", now())
+            .put("worker", worker).put("stage", "Starting").put("activity", "Preparing the workspace")
+            .put("heartbeatAt", now())
             .put("leaseUntil", Instant.now().plusSeconds(lease).toString());
         event(p, run + " · hosted worker claimed " + s(claimed, "id"));
       }
       case "heartbeat" -> {
-        fields(v, "tid run leaseSeconds stage");
+        fields(v, "tid run leaseSeconds stage activity");
         var target = ticket(p, field(v, "tid", 1, 80));
         check(s(target, "run").equals(field(v, "run", 3, 80)) && s(target, "job").equals("running"), "Job ownership changed.");
         int lease = v.path("leaseSeconds").asInt();
@@ -247,6 +306,7 @@ class Board {
           ((ObjectNode) target).put("stage", stage);
           event(p, s(target, "id") + " · " + stage);
         }
+        if (v.has("activity")) ((ObjectNode) target).put("activity", activity(v));
       }
       case "worker_result" -> {
         fields(v, "tid run state note");
@@ -260,6 +320,7 @@ class Board {
         targetObject.remove("run");
         targetObject.remove("worker");
         targetObject.remove("stage");
+        targetObject.remove("activity");
         targetObject.remove("heartbeatAt");
         targetObject.remove("leaseUntil");
         targetObject.put("status", "Review").set("result", obj("state", state, "at", now(), "note", field(v, "note", 0, 4000), "worker", worker, "run", run, "agent", agent(p)));
@@ -274,6 +335,7 @@ class Board {
         target.remove("run");
         target.remove("worker");
         target.remove("stage");
+        target.remove("activity");
         target.remove("heartbeatAt");
         target.remove("leaseUntil");
         event(p, s(target, "id") + " · expired worker lease recovered");
@@ -393,5 +455,6 @@ class Board {
             !(busy(other) || done(other)) || !strings(other.get("depends")).contains(id),
             "Reopen dependent tickets or release their jobs first.");
     event(p, id + (create ? " created" : " updated") + " · " + s(t, "title"));
+    enqueueReady(p);
   }
 }

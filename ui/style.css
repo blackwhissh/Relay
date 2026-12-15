@@ -25,3 +25,6 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0}
 .drop-target{border-color:#645be9;background:#f4f3ff}
 .drop-before{box-shadow:0 -3px 0 #645be9}
 .worker-state{display:block;color:#575c70;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.agent-activity{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;text-align:left;color:var(--ink)}
+.agent-activity span{flex:1;min-width:0;color:#575c70;font-size:13px;overflow-wrap:anywhere}
+.agent-activity .icon{flex-shrink:0}

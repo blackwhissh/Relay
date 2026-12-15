@@ -31,8 +31,16 @@ class Runner {
       var process = pb.redirectInput(stdin.toFile()).start();
       try {
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) throw new IOException("Command timed out");
-        if (process.exitValue() != 0)
-          throw new IOException(args.getFirst() + " exited with " + process.exitValue());
+        if (process.exitValue() != 0) {
+          String detail = "";
+          try {
+            String text = Files.readString(log).strip();
+            if (!text.isEmpty())
+              detail = ": " + text.substring(Math.max(0, text.length() - 500));
+          } catch (IOException ignored) {
+          }
+          throw new IOException(args.getFirst() + " exited with " + process.exitValue() + detail);
+        }
       } finally {
         if (process.isAlive()) {
           process.descendants().forEach(ProcessHandle::destroyForcibly);
@@ -74,11 +82,20 @@ class Runner {
             "(?i)(https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)"
                 + java.util.regex.Pattern.quote(s(p, "repo"))),
         "Project does not match GitHub origin.");
-    check(git(repo, "status", "--porcelain", "--", "src", "pom.xml", "mvnw", "mvnw.cmd").isEmpty(),
+    check(
+        git(repo, "status", "--porcelain", "--", "src", "pom.xml", "mvnw", "mvnw.cmd").isEmpty(),
         "Commit or stash changes to the worker source before running tickets.");
   }
 
   String executable(Path repo) throws Exception {
+    return resolveCodex(repo);
+  }
+
+  String executable(Path repo, String agent) throws Exception {
+    return Agents.adapter(agent).resolve(this, repo);
+  }
+
+  String resolveCodex(Path repo) throws Exception {
     String exe =
         System.getenv()
             .getOrDefault(
@@ -89,11 +106,22 @@ class Runner {
       for (String directory : System.getenv().getOrDefault("PATH", "").split(";")) {
         if (directory.isBlank()) continue;
         Path candidate = Path.of(directory.replace("\"", ""), "codex.exe");
-        if (Files.isRegularFile(candidate)) { found = candidate; break; }
+        if (Files.isRegularFile(candidate)) {
+          found = candidate;
+          break;
+        }
       }
       if (found == null) {
-        String location = capture(repo, List.of("powershell.exe", "-NoProfile", "-NonInteractive",
-            "-Command", "Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1 -ExpandProperty InstallLocation"), 30);
+        String location =
+            capture(
+                repo,
+                List.of(
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1 -ExpandProperty InstallLocation"),
+                30);
         if (!location.isBlank()) {
           Path candidate = Path.of(location, "app", "resources", "codex.exe");
           if (Files.isRegularFile(candidate)) found = candidate;
@@ -113,26 +141,39 @@ class Runner {
     return exe;
   }
 
-  String executable(Path repo, String agent) throws Exception {
-    if (agent.equals("Cursor")) {
-      String exe =
-          System.getenv()
-              .getOrDefault(
-                  "CURSOR_EXE",
-                  System.getProperty("os.name").startsWith("Windows") ? "agent.cmd" : "agent");
-      String help = capture(repo, List.of(exe, "--help"), 30);
-      check(
-          help.contains("-p") || help.toLowerCase(Locale.ROOT).contains("print"),
-          "Update Cursor Agent CLI. Missing print mode (-p). Set CURSOR_EXE if needed.");
-      check(
-          help.contains("--force") || help.contains("--yolo"),
-          "Update Cursor Agent CLI. Missing --force. Set CURSOR_EXE if needed.");
-      return exe;
-    }
-    return executable(repo);
+  String resolveCursor(Path repo) throws Exception {
+    String exe =
+        System.getenv()
+            .getOrDefault(
+                "CURSOR_EXE",
+                System.getProperty("os.name").startsWith("Windows") ? "agent.cmd" : "agent");
+    var launch = cursorProcess(exe);
+    String help = capture(repo, append(launch, "--help"), 30);
+    check(
+        help.contains("-p") || help.toLowerCase(Locale.ROOT).contains("print"),
+        "Update Cursor Agent CLI. Missing print mode (-p). Set CURSOR_EXE if needed.");
+    check(
+        help.contains("--force") || help.contains("--yolo"),
+        "Update Cursor Agent CLI. Missing --force. Set CURSOR_EXE if needed.");
+    String status = capture(repo, append(launch, "status"), 30).toLowerCase(Locale.ROOT);
+    check(
+        !status.contains("not logged in") && !status.contains("authentication required"),
+        "Cursor Agent is not logged in. Run agent login, or set CURSOR_API_KEY, then retry.");
+    return exe;
   }
 
   void invoke(String exe, Path checkout, String prompt, Path output, Path schema) throws Exception {
+    invokeCodex(exe, checkout, prompt, output, schema);
+  }
+
+  void invoke(String agent, String exe, Path checkout, String prompt, Path output, Path schema)
+      throws Exception {
+    Agents.adapter(agent).invoke(this, exe, checkout, prompt, output, schema);
+  }
+
+  void invokeCodex(String exe, Path checkout, String prompt, Path output, Path schema)
+      throws Exception {
+    String sandbox = schema == null ? "workspace-write" : "read-only";
     var args =
         new ArrayList<>(
             List.of(
@@ -141,7 +182,11 @@ class Runner {
                 "--ephemeral",
                 "--ignore-user-config",
                 "--sandbox",
-                schema == null ? "workspace-write" : "read-only",
+                sandbox,
+                "-c",
+                "approval_policy=\"never\"",
+                "-c",
+                "sandbox_mode=\"" + sandbox + "\"",
                 "--output-last-message",
                 output.toString()));
     if (schema != null) args.addAll(List.of("--output-schema", schema.toString()));
@@ -154,20 +199,89 @@ class Runner {
         1800);
   }
 
-  void invoke(String agent, String exe, Path checkout, String prompt, Path output, Path schema)
+  void invokeCursor(String exe, Path checkout, String prompt, Path output, Path schema)
       throws Exception {
-    if (agent.equals("Cursor")) {
-      var args = new ArrayList<>(List.of(exe, "-p"));
-      if (schema == null) args.add("--force");
-      args.add("--output-format");
-      args.add(schema == null ? "text" : "json");
-      args.add("-");
-      Path log = output.resolveSibling(schema == null ? "implementation.log" : "review.log");
-      run(checkout, args, log, prompt, 1800);
-      Files.writeString(output, Files.readString(log).strip());
-      return;
+    // Print mode reads the prompt from stdin. Do not pass "-" — on Windows the .cmd →
+    // PowerShell shim treats a bare dash as an invalid parameter name.
+    var args = new ArrayList<>(cursorProcess(exe));
+    args.addAll(
+        List.of(
+            "-p",
+            "--force",
+            "--trust",
+            "--workspace",
+            checkout.toAbsolutePath().toString(),
+            "--output-format",
+            schema == null ? "text" : "json"));
+    Path log = output.resolveSibling(schema == null ? "implementation.log" : "review.log");
+    run(checkout, args, log, prompt, 1800);
+    String raw = Files.readString(log).strip();
+    if (schema != null) Files.writeString(output, parseReview(raw).toString());
+    else Files.writeString(output, raw);
+  }
+
+  /** Prefer the versioned node entrypoint so Windows never routes prompts through cmd.exe. */
+  static List<String> cursorProcess(String exe) throws IOException {
+    Path shim = resolveOnPath(exe);
+    String name = shim.getFileName().toString().toLowerCase(Locale.ROOT);
+    if (name.endsWith(".cmd") || name.endsWith(".bat") || name.endsWith(".ps1")) {
+      Path versions = shim.getParent().resolve("versions");
+      if (Files.isDirectory(versions)) {
+        Path best = null;
+        long bestRank = -1;
+        try (var stream = Files.list(versions)) {
+          for (Path dir : stream.filter(Files::isDirectory).toList()) {
+            String folder = dir.getFileName().toString();
+            if (!folder.matches("\\d{4}\\.\\d{1,2}\\.\\d{1,2}(-\\d{2}-\\d{2}-\\d{2})?-[a-f0-9]+"))
+              continue;
+            if (!Files.isRegularFile(dir.resolve("node.exe"))
+                || !Files.isRegularFile(dir.resolve("index.js"))) continue;
+            long rank = cursorVersionRank(folder);
+            if (rank >= bestRank) {
+              bestRank = rank;
+              best = dir;
+            }
+          }
+        }
+        if (best != null)
+          return List.of(
+              best.resolve("node.exe").toAbsolutePath().toString(),
+              best.resolve("index.js").toAbsolutePath().toString());
+      }
     }
-    invoke(exe, checkout, prompt, output, schema);
+    return List.of(shim.toString());
+  }
+
+  static long cursorVersionRank(String name) {
+    String date = name.split("-", 2)[0];
+    String[] parts = date.split("\\.");
+    if (parts.length != 3) return 0;
+    try {
+      return Long.parseLong(parts[0]) * 10_000
+          + Long.parseLong(parts[1]) * 100
+          + Long.parseLong(parts[2]);
+    } catch (NumberFormatException ex) {
+      return 0;
+    }
+  }
+
+  static Path resolveOnPath(String exe) throws IOException {
+    Path direct = Path.of(exe);
+    if (direct.isAbsolute() && Files.isRegularFile(direct)) return direct.toAbsolutePath().normalize();
+    String path = System.getenv().getOrDefault("PATH", "");
+    for (String directory : path.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+      if (directory.isBlank()) continue;
+      Path candidate = Path.of(directory.replace("\"", "")).resolve(exe);
+      if (Files.isRegularFile(candidate)) return candidate.toAbsolutePath().normalize();
+    }
+    if (Files.isRegularFile(direct)) return direct.toAbsolutePath().normalize();
+    return direct.toAbsolutePath().normalize();
+  }
+
+  static List<String> append(List<String> command, String... extra) {
+    var out = new ArrayList<>(command);
+    Collections.addAll(out, extra);
+    return out;
   }
 
   record Result(String state, String note) {}
@@ -177,9 +291,15 @@ class Runner {
     return execute(agent, exe, repo, ticket, folder, stage -> {});
   }
 
-  Result execute(String agent, String exe, Path repo, JsonNode ticket, Path folder,
+  Result execute(
+      String agent,
+      String exe,
+      Path repo,
+      JsonNode ticket,
+      Path folder,
       java.util.function.Consumer<String> stage)
       throws Exception {
+    var adapter = Agents.adapter(agent);
     folder = folder.toAbsolutePath().normalize();
     Files.createDirectories(folder.getParent());
     Files.createDirectory(folder);
@@ -202,7 +322,7 @@ class Runner {
             + " work outside this checkout. Do not commit, merge or change git configuration.\n";
     stage.accept("Implementing");
     invoke(
-        agent,
+        adapter.id(),
         exe,
         code,
         rules
@@ -222,15 +342,12 @@ class Runner {
             + " read-only permissions. Do not modify code. Report commands, results, regressions"
             + " and missing coverage. Pass only with successful tests and evidence for every"
             + " criterion. Otherwise use fail or inconclusive."
-            + brief;
-    if (agent.equals("Cursor")) {
-      reviewPrompt +=
-          "\nRespond with a single JSON object only, matching this schema: "
-              + resource("review")
-              + " Do not wrap it in markdown.";
-    }
+            + " For tests needing writable build output, copy the worktree to a temporary directory"
+            + " and test that copy without changing the implementation worktree."
+            + brief
+            + adapter.reviewHint(resource("review"));
     stage.accept("Reviewing");
-    invoke(agent, exe, code, reviewPrompt, review, schema);
+    invoke(adapter.id(), exe, code, reviewPrompt, review, schema);
     var result = parseReview(Files.readString(review));
     String evidence = result.path("evidence").isTextual() ? s(result, "evidence").strip() : "";
     boolean passed =
@@ -246,14 +363,54 @@ class Runner {
     return execute("Codex", exe, repo, ticket, folder);
   }
 
+  /**
+   * Accepts a plain review object or agent envelopes that embed one (Cursor print JSON wraps the
+   * object inside a {@code result} string).
+   */
   static JsonNode parseReview(String raw) throws Exception {
-    String text = raw.strip();
+    String text = raw == null ? "" : raw.strip();
+    check(!text.isEmpty(), "Review output was empty.");
+    JsonNode direct = tryParse(text);
+    if (direct != null) {
+      JsonNode review = reviewObject(direct);
+      if (review != null) return review;
+      if (direct.path("result").isTextual()) {
+        JsonNode nested = extractReviewObject(s(direct, "result"));
+        if (nested != null) return nested;
+      }
+    }
+    JsonNode embedded = extractReviewObject(text);
+    check(embedded != null, "Review output was not valid JSON.");
+    return embedded;
+  }
+
+  static JsonNode reviewObject(JsonNode node) {
+    if (node != null
+        && node.isObject()
+        && node.path("verdict").isTextual()
+        && (node.has("evidence") || node.has("tests_run"))) return node;
+    return null;
+  }
+
+  static JsonNode extractReviewObject(String text) {
+    if (text == null || text.isBlank()) return null;
+    for (int i = 0; i < text.length(); i++) {
+      if (text.charAt(i) != '{') continue;
+      for (int j = text.length(); j > i + 1; j--) {
+        if (text.charAt(j - 1) != '}') continue;
+        JsonNode candidate = tryParse(text.substring(i, j));
+        JsonNode review = reviewObject(candidate);
+        if (review != null) return review;
+      }
+    }
+    return null;
+  }
+
+  static JsonNode tryParse(String text) {
     try {
       return parse(text);
-    } catch (Exception first) {
-      int start = text.indexOf('{'), end = text.lastIndexOf('}');
-      check(start >= 0 && end > start, "Review output was not valid JSON.");
-      return parse(text.substring(start, end + 1));
+    } catch (RuntimeException ignored) {
+      return null;
     }
   }
 }
