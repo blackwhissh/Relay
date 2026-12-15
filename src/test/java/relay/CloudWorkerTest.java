@@ -117,6 +117,24 @@ class CloudWorkerTest {
     assertEquals("Command succeeded", Presentation.latestActivity(log));
     Files.writeString(log, "\n{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}\n", StandardOpenOption.APPEND);
     assertEquals("Running a command", Presentation.latestActivity(log));
+    Files.writeString(
+        log,
+        "\n{\"type\":\"tool_call\",\"subtype\":\"started\",\"tool_call\":{\"editToolCall\":{\"args\":{\"path\":\"secret.env\"}}}}\n",
+        StandardOpenOption.APPEND);
+    assertEquals("Editing files", Presentation.latestActivity(log));
+    assertEquals(
+        "Reading files",
+        Presentation.activityFromEvent(
+            obj("type", "tool_call", "subtype", "started", "tool_call", obj("readToolCall", obj()))));
+    assertEquals(
+        "I'll update the docs.",
+        Presentation.clipActivity("I'll update the docs.\nMore detail with /tmp/path"));
+    assertEquals(
+        "Done.",
+        Runner.cursorResultText(
+            obj("type", "assistant", "message", obj("content", List.of(obj("type", "text", "text", "mid"))))
+                + "\n"
+                + obj("type", "result", "result", "Done.")));
   }
 
   @Test void outputPublicationRejectsLinksOutsideWorkspace() throws Exception {

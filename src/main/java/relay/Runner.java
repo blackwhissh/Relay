@@ -12,10 +12,7 @@ class Runner {
   static void run(Path cwd, List<String> args, Path log, String input, int timeout)
       throws Exception {
     var pb =
-        new ProcessBuilder(args)
-            .directory(cwd.toFile())
-            .redirectErrorStream(true)
-            .redirectOutput(log.toFile());
+        new ProcessBuilder(args).directory(cwd.toFile()).redirectErrorStream(true);
     pb.environment()
         .keySet()
         .removeIf(
@@ -29,8 +26,29 @@ class Runner {
     try {
       Files.writeString(stdin, input);
       var process = pb.redirectInput(stdin.toFile()).start();
+      var pump =
+          java.util.concurrent.CompletableFuture.runAsync(
+              () -> {
+                try (var out = Files.newOutputStream(log);
+                    var in = process.getInputStream()) {
+                  byte[] buf = new byte[8192];
+                  int n;
+                  while ((n = in.read(buf)) >= 0) {
+                    if (n > 0) {
+                      out.write(buf, 0, n);
+                      out.flush();
+                    }
+                  }
+                } catch (IOException e) {
+                  throw new UncheckedIOException(e);
+                }
+              });
       try {
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) throw new IOException("Command timed out");
+        try {
+          pump.get(5, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
         if (process.exitValue() != 0) {
           String detail = "";
           try {
@@ -46,6 +64,7 @@ class Runner {
           process.descendants().forEach(ProcessHandle::destroyForcibly);
           process.destroyForcibly().waitFor();
         }
+        pump.cancel(true);
       }
     } finally {
       Files.deleteIfExists(stdin);
@@ -203,6 +222,7 @@ class Runner {
       throws Exception {
     // Print mode reads the prompt from stdin. Do not pass "-" — on Windows the .cmd →
     // PowerShell shim treats a bare dash as an invalid parameter name.
+    // stream-json emits live NDJSON so the worker can show short progress on the board.
     var args = new ArrayList<>(cursorProcess(exe));
     args.addAll(
         List.of(
@@ -212,12 +232,29 @@ class Runner {
             "--workspace",
             checkout.toAbsolutePath().toString(),
             "--output-format",
-            schema == null ? "text" : "json"));
+            "stream-json"));
     Path log = output.resolveSibling(schema == null ? "implementation.log" : "review.log");
     run(checkout, args, log, prompt, 1800);
     String raw = Files.readString(log).strip();
     if (schema != null) Files.writeString(output, parseReview(raw).toString());
-    else Files.writeString(output, raw);
+    else Files.writeString(output, cursorResultText(raw));
+  }
+
+  /** Prefer the terminal result text from a Cursor stream-json log. */
+  static String cursorResultText(String raw) {
+    String last = "";
+    if (raw == null || raw.isBlank()) return "";
+    for (String line : raw.split("\n")) {
+      JsonNode event;
+      try {
+        event = parse(line);
+      } catch (RuntimeException ignored) {
+        continue;
+      }
+      if (s(event, "type").equals("result") && event.path("result").isTextual())
+        last = s(event, "result");
+    }
+    return last.isBlank() ? raw : last;
   }
 
   /** Prefer the versioned node entrypoint so Windows never routes prompts through cmd.exe. */

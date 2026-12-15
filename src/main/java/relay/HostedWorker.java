@@ -54,26 +54,41 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
         continue;
       }
       String id = s(ticket, "id");
-      System.out.println(id + " · Starting");
+      Path folder = Path.of("data", "runs", run).toAbsolutePath().normalize();
+      System.out.println(id + " · Starting · " + phrase("Starting"));
       var heartbeat = Executors.newSingleThreadScheduledExecutor();
       var stage = new AtomicReference<>("Starting");
+      var activity = new AtomicReference<>(phrase("Starting"));
       Runnable beat = () -> {
         try {
-          attempt(id + " · heartbeat", 2, 0, () -> sendHeartbeat(bridge, id, run, stage.get()));
+          attempt(id + " · heartbeat", 2, 0,
+              () -> sendHeartbeat(bridge, id, run, stage.get(), activity.get()));
         } catch (Exception ex) {
           if (!heartbeat.isShutdown())
             System.err.println(id + " · heartbeat " + (retryable(ex) ? "will retry" : "stopped")
                 + ": " + ex.getMessage());
         }
       };
-      heartbeat.scheduleAtFixedRate(beat, 0, 30, TimeUnit.SECONDS);
+      heartbeat.scheduleAtFixedRate(beat, 0, 15, TimeUnit.SECONDS);
+      heartbeat.scheduleAtFixedRate(() -> {
+        String current = stage.get();
+        Path log = folder.resolve(current.equals("Reviewing") ? "review.log" : "implementation.log");
+        String seen = Presentation.latestActivity(log);
+        if (seen.isBlank()) seen = phrase(current);
+        String previous = activity.getAndSet(seen);
+        if (!seen.equals(previous)) {
+          System.out.println(id + " · " + current + " · " + seen);
+          heartbeat.execute(beat);
+        }
+      }, 2, 2, TimeUnit.SECONDS);
       Runner.Result result;
       try {
         String agent = Agents.normalize(s(project, "agent"));
         String exe = new Runner().executable(repo, agent);
-        result = new Runner().execute(agent, exe, repo, ticket, Path.of("data", "runs", run), next -> {
+        result = new Runner().execute(agent, exe, repo, ticket, folder, next -> {
           stage.set(next);
-          System.out.println(id + " · " + next);
+          activity.set(phrase(next));
+          System.out.println(id + " · " + next + " · " + phrase(next));
           heartbeat.execute(beat);
         });
       } catch (Exception ex) {
@@ -124,10 +139,12 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
     return found.get();
   }
 
-  private void sendHeartbeat(GitLink bridge, String id, String run, String stage) throws Exception {
+  private void sendHeartbeat(GitLink bridge, String id, String run, String stage, String activity)
+      throws Exception {
+    String summary = activity == null || activity.isBlank() ? phrase(stage) : activity;
     var latest = bridge.board();
     var args = obj("version", version(latest), "key", key, "tid", id,
-        "run", run, "leaseSeconds", 120, "stage", stage, "activity", phrase(stage));
+        "run", run, "leaseSeconds", 120, "stage", stage, "activity", summary);
     try {
       bridge.call("heartbeat_ticket", args);
     } catch (IllegalArgumentException ex) {

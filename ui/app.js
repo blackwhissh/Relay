@@ -124,7 +124,7 @@ function overview(){
 }
 function detail(p){
   const active=p.tickets.filter(queue), running=active.find(t=>t.job==='running')
-  const summary=running?`${running.id} · ${running.stage||'Starting'}${active.length>1?' · '+(active.length-1)+' more':''}`:active.length?active.length+' queued':cloudStatus(p)
+  const summary=running?`${running.id} · ${running.stage||'Starting'}${running.activity?' · '+running.activity:''}${active.length>1?' · '+(active.length-1)+' more':''}`:active.length?active.length+' queued':cloudStatus(p)
   return `<div class="row project-head">${token(p)}<div class="grow"><div class="row wrap"><h1>${esc(p.name)}</h1>${p.sample?badge('Example'):''}${badge(agentOf(p),'ai','auto')}</div><p class="desc">${esc(p.description)}</p></div>
   <div class="row">${p.repo?cmd('gitops',icon('git')+'Pull / Push','line repo','Local Git controls'):''}${cmd('settings',icon('git')+'GitHub <span class="dot '+(p.sync?'on':'')+'"></span>'+(p.sync?'On':'Off'),'line repo','GitHub sync settings')}${cmd('settings',icon('settings'),'square line','Edit project')}</div></div>
   <nav class="tabs row">${[['board','Board'],['plan','Plan & cycles'],['pulse','Reviews']].map(([k,label])=>cmd('tab:'+k,icon(k)+label+(k==='pulse'&&p.advice.length?' <small>'+p.advice.length+'</small>':''),tab===k?'chosen':'')).join('')}</nav>

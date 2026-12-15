@@ -56,7 +56,10 @@ class Presentation {
 
   record Tip(long rank, String id, String message) {}
 
-  // Show only known event types. Commands, output and model messages stay on the worker.
+  /**
+   * Short safe status from an agent log. Codex JSONL and Cursor stream-json only — no paths,
+   * commands, or raw model dumps.
+   */
   static String latestActivity(Path log) {
     try (var channel = Files.newByteChannel(log, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
       long start = Math.max(0, channel.size() - 65536);
@@ -66,19 +69,106 @@ class Presentation {
       String[] lines = StandardCharsets.UTF_8.decode(tail.flip()).toString().split("\n");
       for (int i = lines.length - 1; i >= (start == 0 ? 0 : 1); i--) {
         JsonNode event;
-        try { event = parse(lines[i]); } catch (RuntimeException ignored) { continue; }
-        var item = event.path("item");
-        String type = s(event, "type");
-        if (s(item, "type").equals("file_change") && type.equals("item.completed")) return "Updated files";
-        if (!s(item, "type").equals("command_execution")) continue;
-        if (type.equals("item.started")) return "Running a command";
-        if (type.equals("item.completed") && item.path("exit_code").isInt()) {
-          int exit = item.get("exit_code").intValue();
-          return exit == 0 ? "Command succeeded" : "Command exited with code " + exit;
+        try {
+          event = parse(lines[i]);
+        } catch (RuntimeException ignored) {
+          continue;
         }
+        String seen = activityFromEvent(event);
+        if (!seen.isBlank()) return seen;
       }
     } catch (IOException ignored) { /* A stage can be starting or its log may have rotated. */ }
     return "";
+  }
+
+  static String activityFromEvent(JsonNode event) {
+    if (event == null || !event.isObject()) return "";
+    String type = s(event, "type");
+    var item = event.path("item");
+    if (s(item, "type").equals("file_change") && type.equals("item.completed")) return "Updated files";
+    if (s(item, "type").equals("command_execution")) {
+      if (type.equals("item.started")) return "Running a command";
+      if (type.equals("item.completed") && item.path("exit_code").isInt()) {
+        int exit = item.get("exit_code").intValue();
+        return exit == 0 ? "Command succeeded" : "Command exited with code " + exit;
+      }
+    }
+    if (type.equals("tool_call")) {
+      String subtype = s(event, "subtype");
+      var tool = event.path("tool_call");
+      String kind = toolField(tool);
+      if (subtype.equals("started")) {
+        return switch (kind) {
+          case "readToolCall", "lsToolCall", "globToolCall" -> "Reading files";
+          case "writeToolCall", "editToolCall", "deleteToolCall" -> "Editing files";
+          case "grepToolCall" -> "Searching the repo";
+          case "shellToolCall" -> "Running a command";
+          case "todoToolCall" -> "Updating the plan";
+          default -> "Using a tool";
+        };
+      }
+      if (subtype.equals("completed")) {
+        return switch (kind) {
+          case "readToolCall", "lsToolCall", "globToolCall" -> "Finished reading";
+          case "writeToolCall", "editToolCall", "deleteToolCall" -> "Finished editing";
+          case "grepToolCall" -> "Finished searching";
+          case "shellToolCall" -> "Command finished";
+          case "todoToolCall" -> "Updated the plan";
+          default -> "Tool finished";
+        };
+      }
+    }
+    if (type.equals("assistant")) {
+      String text = assistantText(event);
+      return clipActivity(text);
+    }
+    if (type.equals("system") && s(event, "subtype").equals("init")) return "Agent session started";
+    return "";
+  }
+
+  static String toolField(JsonNode tool) {
+    if (tool == null || !tool.isObject()) return "";
+    var names = tool.fieldNames();
+    return names.hasNext() ? names.next() : "";
+  }
+
+  static String assistantText(JsonNode event) {
+    var content = event.path("message").path("content");
+    if (!content.isArray()) return s(event.path("message"), "content");
+    var parts = new StringBuilder();
+    for (var part : content)
+      if (s(part, "type").equals("text") || part.path("text").isTextual())
+        parts.append(s(part, "text"));
+    return parts.toString();
+  }
+
+  /** Board activity rejects paths and shell-looking text. */
+  static String clipActivity(String raw) {
+    if (raw == null) return "";
+    String text =
+        raw.replace('\n', ' ')
+            .replace('\r', ' ')
+            .replace('`', '\'')
+            .replace("://", " ")
+            .replace('\\', ' ')
+            .replace('/', ' ')
+            .strip()
+            .replaceAll("\\s+", " ");
+    if (text.isBlank()) return "";
+    int end = text.length();
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '.' || c == '!' || c == '?') {
+        end = i + 1;
+        break;
+      }
+    }
+    text = text.substring(0, Math.min(end, text.length())).strip();
+    if (text.codePointCount(0, text.length()) > 80)
+      text = text.substring(0, text.offsetByCodePoints(0, 77)) + "...";
+    if (text.contains("/") || text.contains("\\") || text.contains("://") || text.contains("`"))
+      return "";
+    return text;
   }
 
   static JsonNode advice(JsonNode p) {
