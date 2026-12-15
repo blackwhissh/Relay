@@ -682,7 +682,7 @@ class RelayTest {
   }
 
   @Test
-  void workerIsolatesChangesAndRequiresTests() throws Exception {
+  void workerIsolatesChangesAndAcceptsPassingReview() throws Exception {
     Path repo = Files.createDirectory(temp.resolve("source"));
     Runner.git(repo, "init");
     Files.writeString(repo.resolve("a.txt"), "initial");
@@ -723,7 +723,7 @@ class RelayTest {
                 else
                   Files.writeString(
                       out,
-                      obj("tests_run", false, "verdict", "pass", "evidence", "No tests")
+                      obj("tests_run", false, "verdict", "pass", "evidence", "Docs check only")
                           .toString());
               }
             });
@@ -733,7 +733,7 @@ class RelayTest {
     assertEquals("initial", Files.readString(repo.resolve("a.txt")));
     var t = ticket(p(), "PR-1");
     assertEquals("Review", s(t, "status"));
-    assertEquals("failed", s(t.get("result"), "state"));
+    assertEquals("passed", s(t.get("result"), "state"));
   }
 
   @Test

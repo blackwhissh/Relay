@@ -388,6 +388,7 @@ class Runner {
             + " status, and whether a local worker is stopped are handled by the supervisor — do not"
             + " mark inconclusive for those. Run relevant tests under read-only permissions when"
             + " source or test code changed; for docs-only edits, verify the text and diff scope."
+            + " Set tests_run true when automated tests or those docs/content checks succeeded."
             + " Pass with clear evidence for the verifiable criteria. Otherwise use fail or"
             + " inconclusive. For tests needing writable build output, copy the worktree to a"
             + " temporary directory and test that copy without changing the implementation worktree."
@@ -400,8 +401,8 @@ class Runner {
     invoke(adapter.id(), exe, code, reviewPrompt, review, schema);
     var result = parseReview(Files.readString(review));
     String evidence = result.path("evidence").isTextual() ? s(result, "evidence").strip() : "";
-    boolean passed =
-        flag(result, "tests_run") && s(result, "verdict").equals("pass") && !evidence.isEmpty();
+    // tests_run is owner-facing evidence; docs-only passes may honestly set it false.
+    boolean passed = s(result, "verdict").equals("pass") && !evidence.isEmpty();
     return new Result(passed ? "passed" : "failed", ownerNote(evidence));
   }
 

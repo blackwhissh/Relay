@@ -2,6 +2,8 @@
 
 Select **Cloud** under **Run tickets on** in project settings to run eligible tickets on the Relay server. Set **Preferred agent** to Codex or Cursor. Confirm **Run Agent** on a ticket. The supervisor checks for new work every four seconds and claims one job at a time. Local Git Pull and Push still use the helper on the computer with the linked checkout.
 
+Cursor Grok Build API keys (`CURSOR_API_KEY`) are supported for unattended cloud jobs.
+
 ## Following a run
 
 On the project board, open **Agent activity** to see queued and running tickets. The panel shows the ticket, stage, worker name, latest command or file-change event, and last update. **Open ticket** opens the same run in its ticket. The activity panel refreshes while it is visible. After a run, select **Recent results → View result** to read the review evidence. A failed or interrupted run moves to Review so the owner can inspect it.
