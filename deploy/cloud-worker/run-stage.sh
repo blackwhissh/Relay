@@ -27,10 +27,17 @@ if [[ "$stage" == review ]]; then
   opts+=(-p "BindReadOnlyPaths=$job/code:/job/code")
 fi
 if [[ "$agent" == Cursor ]]; then
-  # Prefer CURSOR_API_KEY from the supervisor environment so Codex auth.json is never mounted.
+  # Prefer API keys from the supervisor environment so Codex auth.json is never mounted.
+  # sudo clears the environment, so write a run-local EnvironmentFile for systemd-run.
   # Fallback: login file only under auth/cursor (XDG_CONFIG_HOME=/auth → /auth/cursor/auth.json).
-  if [[ -n "${CURSOR_API_KEY:-}" ]]; then
-    env_opts+=(-E CURSOR_API_KEY)
+  if [[ -n "${CURSOR_API_KEY:-}" || -n "${GROK_BUILD_API_KEY:-}" ]]; then
+    cursor_env="$job/../cursor.env"
+    umask 077
+    : > "$cursor_env"
+    [[ -n "${CURSOR_API_KEY:-}" ]] && printf 'CURSOR_API_KEY=%s\n' "$CURSOR_API_KEY" >> "$cursor_env"
+    [[ -n "${GROK_BUILD_API_KEY:-}" ]] && printf 'GROK_BUILD_API_KEY=%s\n' "$GROK_BUILD_API_KEY" >> "$cursor_env"
+    chmod 600 "$cursor_env"
+    opts+=(-p "EnvironmentFile=$cursor_env")
   elif [[ -f "$auth/cursor/auth.json" ]]; then
     binds+=("$auth/cursor:/auth/cursor")
     env_opts+=(-E XDG_CONFIG_HOME=/auth)

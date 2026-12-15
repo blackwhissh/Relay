@@ -41,12 +41,17 @@ class CloudWorker {
   }
 
   boolean cursorCloudCredentialsReady() {
-    return cursorCloudCredentialsReady(System.getenv("CURSOR_API_KEY"));
+    return cursorApiKeyPresent(System.getenv("CURSOR_API_KEY"))
+        || cursorApiKeyPresent(System.getenv("GROK_BUILD_API_KEY"))
+        || Files.isRegularFile(root.resolve("auth/cursor/auth.json"));
+  }
+
+  static boolean cursorApiKeyPresent(String apiKey) {
+    return apiKey != null && !apiKey.isBlank();
   }
 
   boolean cursorCloudCredentialsReady(String apiKey) {
-    if (apiKey != null && !apiKey.isBlank()) return true;
-    return Files.isRegularFile(root.resolve("auth/cursor/auth.json"));
+    return cursorApiKeyPresent(apiKey) || Files.isRegularFile(root.resolve("auth/cursor/auth.json"));
   }
 
   void run() throws Exception {
