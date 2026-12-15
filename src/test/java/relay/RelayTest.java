@@ -550,11 +550,17 @@ class RelayTest {
   }
 
   @Test
-  void projectSettingsDescribeCloudAgentHomePattern() throws Exception {
+  void boardUiUsesCloudAgentsNotRunAgent() throws Exception {
     String js = Files.readString(Path.of("ui/app.js"));
-    assertTrue(js.contains("one long-lived agent per product repo"));
-    assertTrue(js.contains("not which Cloud Agent chat to open"));
+    assertTrue(js.contains("Copy brief for Cloud Agent"));
+    assertTrue(js.contains("Optional unattended workers (advanced)"));
+    assertTrue(js.contains("This site has no AI chat"));
+    assertFalse(js.contains("Run Agent"));
+    assertFalse(js.contains("data-act=\"run:"));
+    assertFalse(js.contains("data-act=\"enqueue\""));
+    assertFalse(js.contains("Select tickets"));
     assertTrue(Files.isRegularFile(Path.of("docs/cloud-agents.md")));
+    assertTrue(Files.readString(Path.of("docs/cloud-agents.md")).contains("No AI chat in the Relay website"));
   }
 
   @Test

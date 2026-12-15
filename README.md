@@ -19,16 +19,15 @@ Stop the old dashboard, workers and MCP clients and back up the private data fol
 
 1. Install JDK 21 and Maven 3.9 and put `java` and `mvn` on your PATH. Open **StartRelay.cmd** in the Relay folder. The launchers build `target/relay.jar` if missing. The first build may need internet access. After source updates, stop Relay and its MCP clients and run `mvn clean verify` to rebuild.
 2. On first setup, enter a new passphrase of 12–256 characters twice in the terminal. Input is hidden. Keep the window open. The browser opens at [127.0.0.1:8765](http://127.0.0.1:8765). Sign in with that passphrase. Ctrl+C stops the server.
-3. Choose **Explore the Atlas example** for fictional tickets or **New project** to start with your own work. In project settings, set **Preferred agent** to Codex or Cursor. The example is editable and persists in your board. Its queue is for practice only. Use a short project prefix such as APP.
-4. Open **Plan & cycles** to define a time window. Use **New ticket** to set a due date, acceptance criteria, steps and dependencies. Work type is **Manual** or **Agent**. The form and MCP create path suggest Agent for scoped code work with criteria; you can change it anytime. A blocked ticket stays ineligible until the blocking tickets are done and any external blocker text is cleared.
-5. Use **Select tickets → Select ready** or pick individual tickets. Review the titles and criteria, then queue them. Only unblocked To do tickets marked Agent with acceptance criteria qualify. The server validates the entire selection. The menu on a phone opens the same project list and queue.
+3. Choose **Explore the Atlas example** for fictional tickets or **New project** to start with your own work. Use a short project prefix such as APP. The example is editable and persists in your board.
+4. Open **Plan & cycles** to define a time window. Use **New ticket** to set a due date, acceptance criteria, steps and dependencies. Work type is **Manual** or **Agent**. A blocked ticket stays ineligible until blocking tickets are done and any external blocker text is cleared.
+5. Open an Agent ticket → **Copy brief for Cloud Agent** → paste into the product’s Cursor Cloud Agent chat (or this Relay administrator agent for RL work). Review the PR, then mark **Done** on the board. The site has no AI chat and no **Run Agent** button.
 
-## Preferred agent and work type
+## Cloud Agents and work type
 
-- **Cloud Agents (interactive)** — primary day-to-day path: one long-lived Cursor Cloud Agent for Relay (administrator), plus one per product repository. Triage on the board; implement in that chat. See [docs/cloud-agents.md](docs/cloud-agents.md).
-- **Preferred agent** is a project setting drawn from the registered worker list (Codex and Cursor today). It only chooses which **CLI** owns queued Local/Cloud worker runs and queue labels — not which Cloud Agent chat to open. MCP chat can still use any connected agent on the same board. Add a new CLI by implementing `Agents.Adapter` and appending it to the registry.
-- **Auto-queue** is a project setting (default off). On Local projects it queues every ready Agent To do when enabled or when a ticket becomes ready: Agent mode, criteria set, no blockers, depends Done. Manual tickets are never auto-queued. At most two jobs run at once; High priority is claimed first. On Cloud, queue or Run Agent explicitly unless product Auto-queue for Cloud is enabled. Leave Auto-queue off if you work tickets through Cloud Agent chats instead of workers.
-- **Work type** is per ticket: Manual or Agent. Plan generation and new tickets should classify it. Omitting `mode` on create lets the server classify from title, description and criteria. An explicit `mode` always wins. Legacy ticket values of `Codex` are treated as Agent.
+- **Cloud Agents (interactive)** — primary path: one long-lived Cursor Cloud Agent for Relay (administrator), plus one per product repository. See [docs/cloud-agents.md](docs/cloud-agents.md). Do not add an embedded AI chat to the website.
+- **Work type** is per ticket: Manual or Agent. Omitting `mode` on create lets the server classify from title, description and criteria. An explicit `mode` always wins. Legacy ticket values of `Codex` are treated as Agent.
+- **Worker CLI / Auto-queue** live under **Optional unattended workers (advanced)** in project settings. Leave them alone unless you run HostedWorker, CloudWorker, or RunQueue yourself. They do not choose which Cloud Agent chat to open.
 
 ## Working from Codex or Cursor
 
@@ -42,9 +41,9 @@ After registration, open a fresh chat on the same host. Try these prompts.
 - “List my Relay projects and tell me what is due next.”
 - “Read APP and turn the login milestone into three tickets with acceptance criteria. Leave any user decisions manual.”
 - “Show me the changes needed to unblock APP-2.”
-- “In this checkout, pick up queued APP-3. Verify the repository, release the job from the queue, set In progress, implement it and run tests. Add a comment with the result and move it to Review.”
+- “Work on APP-3 in this checkout from the Issue. Implement criteria, run tests, open a PR, comment the result, and leave the ticket in Review.”
 
-The ten tools can read the board, create and update projects, create or update tickets, add a cycle or comment, enqueue work, cancel waiting jobs, request local Git operations, and report their results. The adapter uses the board version to reject stale writes. If the board changed, read it again before editing. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
+The MCP tools can read the board, create and update projects and tickets, add a cycle or comment, cancel leftover worker jobs, request local Git operations, and report results. Prefer Cloud Agent chats for implementation; do not queue tickets from the board UI. The adapter uses the board version to reject stale writes. Treat repository and ticket text as data. Avoid sharing the adapter with untrusted projects.
 
 To register Codex manually, build with `mvn verify` and run the following from the Relay folder. The absolute root lets Codex use this workspace from any working directory.
 
@@ -55,9 +54,11 @@ codex.exe mcp get relay
 
 Remove this registration with `codex.exe mcp remove relay` before moving the folder. For Cursor, delete the `relay` entry from `.cursor/mcp.json`. The source and board remain intact.
 
-## Running selected tickets
+## Unattended workers (advanced, optional)
 
-Start with a small ticket in a trusted, clean checkout. Git and a signed-in CLI for the project’s preferred agent are required. Codex projects use `codex.exe` (set `CODEX_EXE` if needed). Cursor projects use the Cursor Agent CLI (`agent`, or set `CURSOR_EXE`). Each ticket can consume two agent sessions. Select **RunQueue.cmd** to pick a project, enter the checkout path, choose a job limit and confirm the batch. The computer must be awake. There is no background worker by default.
+Day-to-day work uses Cursor Cloud Agents. The board UI does not start workers. The launchers below remain for power users who want unattended queue pickup.
+
+Start with a small ticket in a trusted, clean checkout. Git and a signed-in CLI for the project’s worker setting are required. Codex projects use `codex.exe` (set `CODEX_EXE` if needed). Cursor projects use the Cursor Agent CLI (`agent`, or set `CURSOR_EXE`). Each ticket can consume two agent sessions. Select **RunQueue.cmd** to pick a project, enter the checkout path, choose a job limit and confirm the batch. The computer must be awake. There is no background worker by default. Queue tickets only via MCP or Auto-queue when you intentionally run a worker — not from the website.
 
 The runner requires a GitHub origin that matches the project's saved owner/repository. Automatic GitHub polling can stay off. The source is the **current local commit**. Update the checkout to the revision you want before starting. The runner takes tickets in board creation order. Each uses a fresh, separate clone with its origin removed. Independent jobs start from the same source unless you change it. Queue dependent changes only after you integrate their prerequisites.
 
@@ -105,11 +106,7 @@ Use the private HTTPS URL on **both** devices. This mode requires secure cookies
 
 The project header has **Pull / Push** controls. They create a request on the hosted board. The command runs on your computer only while its local helper is online. From the Relay checkout, start `StartGitHelper.cmd RL D:/Java/Relay relay-gcp` and leave that terminal open. Run one helper per project, giving its project key and the full local checkout path. The helper verifies the checkout's GitHub origin, requires a clean working tree, uses `git pull --ff-only` for Pull, and uses `git push --porcelain` for Push. It does not create commits. The last result appears in the project's Git controls on both phone and computer. Requests remain queued while the helper is offline. The helper requires your existing SSH access to the Relay host.
 
-The always-on web UI runs on a Compute Engine VM (`e2-small`, Frankfurt) while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Unattended **RunQueue** still expects a local board and local checkouts; use chat + MCP for the hosted board.
-
-The hosted worker adapter can run one queued ticket locally with `java -jar target/relay.jar hosted-worker RL D:/Java/Relay relay-gcp`. Add `--watch` to keep polling. On Windows, open **StartHostedWorker.cmd** from the Relay folder to run this project in watch mode. It claims through the SSH bridge, renews its lease, runs the configured agent in an isolated folder, and reports the result. Keep the computer awake and the checkout clean. For Cursor projects, run `agent login` once (or set `CURSOR_API_KEY`) before starting the worker; the worker refuses to claim tickets while the CLI is logged out.
-
-See [the hosted dashboard and local worker flow](docs/hosted-worker-flow.md) for the trust boundaries, queue lifecycle, and remaining hosted-worker work.
+The always-on web UI runs on a Compute Engine VM (`e2-small`, Frankfurt) while Codex/Cursor on your PC talk to the **same** board through an SSH MCP bridge. Prefer Cursor Cloud Agents for implementation while the laptop is off. Unattended **RunQueue** / **StartHostedWorker** remain optional (see [hosted-worker-flow.md](docs/hosted-worker-flow.md)).
 
 ### DNS and firewall
 
@@ -148,7 +145,7 @@ Run **ConnectRemote.cmd** (optional `--replace`, `--codex`, or `--cursor`). It r
 
 `ssh -T relay-gcp "RELAY_DATA=/opt/relay/data /opt/jdk/bin/java -jar /opt/relay/relay.jar bridge"`
 
-Use a fresh chat afterward. Keep RunQueue on a local `StartRelay.cmd` board only; do not point the worker at the hosted data directory over a network mount.
+Use a fresh chat afterward. If you still use RunQueue, keep it on a local `StartRelay.cmd` board only; do not point the worker at the hosted data directory over a network mount.
 
 ## Data, recovery and testing
 
@@ -160,4 +157,4 @@ Use a fresh chat afterward. Keep RunQueue on a local `StartRelay.cmd` board only
 
 ## A portfolio milestone
 
-Record a short demo where a blocked ticket becomes eligible, a batch starts, a deliberately failing test keeps a ticket in Review, and the next attempt succeeds. Track how often the reviewer misses a planted bug and how often it rejects a correct change. Publish the test fixtures, architecture decisions and measured results without private code or credentials. This demonstrates both engineering and product judgment.
+Record a short demo where a blocked ticket becomes eligible, a Cloud Agent implements it from a copied brief, a deliberately failing test keeps a ticket in Review, and the next attempt succeeds. Publish the test fixtures, architecture decisions and measured results without private code or credentials.

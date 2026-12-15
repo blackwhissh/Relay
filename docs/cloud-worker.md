@@ -1,6 +1,8 @@
 # Cloud worker
 
-Select **Cloud** under **Run tickets on** in project settings to run eligible tickets on the Relay server. Set **Preferred agent** to Codex or Cursor. Confirm **Run Agent** on a ticket. The supervisor checks for new work every four seconds and claims one job at a time. Local Git Pull and Push still use the helper on the computer with the linked checkout.
+Advanced / optional. Day-to-day work uses Cursor Cloud Agents; the board UI does not start workers (see [cloud-agents.md](cloud-agents.md)).
+
+To use the server worker: under project settings → **Optional unattended workers**, set **Worker location** to Cloud and **Worker CLI** to Codex or Cursor. Queue tickets via MCP or Auto-queue (not the website). The supervisor checks for new work every four seconds and claims one job at a time. Local Git Pull and Push still use the helper on the computer with the linked checkout.
 
 Cursor Grok Build API keys (`CURSOR_API_KEY`) are supported for unattended cloud jobs.
 
@@ -69,4 +71,4 @@ Private run files and logs live under /opt/relay-cloud/runs. When updating the w
 
 ## Validation
 
-Run mvn verify on the final source. For the server release probe, create a fresh /opt/relay-cloud/runs/cloud-<16 hex digits>/job/code checkout and initialize its Git metadata. Create probe-auth/auth.json beside job with a nonempty disposable marker. Run bash run-stage.sh <run-name> probe from /opt/relay-cloud. The probe checks the memory and network boundaries, masked marker, read-only Git metadata and full offline Maven build. Use Run Agent on a real hosted ticket (Codex and Cursor preferred agents) to verify pickup, actual command execution, live activity and the review outcome.
+Run mvn verify on the final source. For the server release probe, create a fresh /opt/relay-cloud/runs/cloud-<16 hex digits>/job/code checkout and initialize its Git metadata. Create probe-auth/auth.json beside job with a nonempty disposable marker. Run bash run-stage.sh <run-name> probe from /opt/relay-cloud. The probe checks the memory and network boundaries, masked marker, read-only Git metadata and full offline Maven build. Queue a real hosted ticket via MCP (Codex and Cursor worker CLIs) to verify pickup, actual command execution, live activity and the review outcome.

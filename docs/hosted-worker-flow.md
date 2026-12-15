@@ -1,6 +1,8 @@
 # Hosted dashboard and local worker
 
-Relay uses one hosted board and keeps code execution on the trusted computer that owns the checkout.
+Advanced / optional worker path. Prefer Cursor Cloud Agents for day-to-day implementation; the board UI no longer exposes Run Agent or batch queue (see [cloud-agents.md](cloud-agents.md)).
+
+Relay uses one hosted board and can keep unattended code execution on the trusted computer that owns the checkout.
 
 ```text
 Phone or computer browser
