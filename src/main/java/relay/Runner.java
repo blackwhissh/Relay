@@ -372,9 +372,12 @@ class Runner {
             + brief,
         folder.resolve("implementation.txt"),
         null);
-    if (!git(code, "rev-parse", "HEAD").equals(base)
-        || git(code, "status", "--porcelain").isEmpty())
-      return new Result("error", "HEAD changed or no changes. Inspect the checkout.");
+    if (!git(code, "rev-parse", "HEAD").equals(base))
+      return new Result("error", "HEAD changed during implementation. Inspect the checkout.");
+    if (git(code, "status", "--porcelain").isEmpty()) {
+      String why = noChangesHint(folder.resolve("implementation.log"), folder.resolve("implementation.txt"));
+      return new Result("error", why);
+    }
     Path schema = folder.resolve("schema.json"), review = folder.resolve("review.json");
     Files.writeString(schema, resource("review").toString());
     String reviewPrompt =
@@ -400,6 +403,24 @@ class Runner {
     boolean passed =
         flag(result, "tests_run") && s(result, "verdict").equals("pass") && !evidence.isEmpty();
     return new Result(passed ? "passed" : "failed", ownerNote(evidence));
+  }
+
+  /** Explain an empty working tree after implementation (usage limits, refusals, etc.). */
+  static String noChangesHint(Path... logs) {
+    for (Path log : logs) {
+      if (log == null || !Files.isRegularFile(log)) continue;
+      try {
+        String raw = Files.readString(log);
+        String lower = raw.toLowerCase(Locale.ROOT);
+        if (lower.contains("out of usage") || lower.contains("actionrequirederror"))
+          return "Agent made no changes (usage limit or plan blocked the model). Switch model or raise limits, then retry.";
+        if (lower.contains("authentication required") || lower.contains("not logged in"))
+          return "Agent made no changes (authentication failed). Check CURSOR_API_KEY / login, then retry.";
+      } catch (Exception ignored) {
+        // Fall through to the generic note.
+      }
+    }
+    return "No working-tree changes after implementation. Inspect the checkout.";
   }
 
   /** Board-facing run note: short, readable, no path dumps. */

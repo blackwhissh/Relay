@@ -150,6 +150,15 @@ class RelayTest {
   }
 
   @Test
+  void noChangesHintDetectsUsageLimit() throws Exception {
+    Path log = temp.resolve("implementation.log");
+    Files.writeString(
+        log, "ActionRequiredError: Increase limits\nYou're out of usage. Switch to Auto\n");
+    assertTrue(Runner.noChangesHint(log).contains("usage limit"));
+    assertTrue(Runner.noChangesHint(temp.resolve("missing.txt")).contains("No working-tree changes"));
+  }
+
+  @Test
   void parseReviewAcceptsPlainAndCursorEnvelopeJson() throws Exception {
     var plain = Runner.parseReview(obj("verdict", "pass", "evidence", "ok", "tests_run", true).toString());
     assertEquals("pass", s(plain, "verdict"));
