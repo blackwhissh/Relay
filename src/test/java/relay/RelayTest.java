@@ -176,7 +176,7 @@ class RelayTest {
     assertEquals("Cursor", Agents.adapter("Cursor").id());
     assertEquals("Codex", Agents.adapter("unknown").id());
     assertTrue(Agents.adapter("Codex").cloudSupported());
-    assertFalse(Agents.adapter("Cursor").cloudSupported());
+    assertTrue(Agents.adapter("Cursor").cloudSupported());
   }
 
   @Test

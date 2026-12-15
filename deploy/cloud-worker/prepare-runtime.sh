@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Materialize the trusted image once. Job services use this read-only filesystem
-# so Codex can create its own unprivileged user namespace on the Debian kernel.
+# so Codex (and Cursor Agent) can create an unprivileged user namespace on the Debian kernel.
 image=relay-cloud:0.1
 digest=$(docker image inspect --format '{{.Id}}' "$image")
 base=/var/lib/relay-agent

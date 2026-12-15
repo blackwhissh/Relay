@@ -31,6 +31,24 @@ class CloudWorker {
     store.modify(null, b -> Board.project(b, key).set("cloudWorker", obj("name", identity, "state", state, "at", now())), false);
   }
 
+  /**
+   * Codex jobs need {@code auth/auth.json} (CODEX_HOME). Cursor prefers {@code CURSOR_API_KEY} from
+   * the supervisor environment, or a documented login file at {@code auth/cursor/auth.json}.
+   */
+  boolean cloudCredentialsReady(String agent) {
+    if (Agents.normalize(agent).equals("Cursor")) return cursorCloudCredentialsReady();
+    return Files.isRegularFile(root.resolve("auth/auth.json"));
+  }
+
+  boolean cursorCloudCredentialsReady() {
+    return cursorCloudCredentialsReady(System.getenv("CURSOR_API_KEY"));
+  }
+
+  boolean cursorCloudCredentialsReady(String apiKey) {
+    if (apiKey != null && !apiKey.isBlank()) return true;
+    return Files.isRegularFile(root.resolve("auth/cursor/auth.json"));
+  }
+
   void run() throws Exception {
     Files.createDirectories(root.resolve("runs"));
     // A second supervisor must never resume or publish the first supervisor's run.
@@ -46,12 +64,12 @@ class CloudWorker {
             // Deliver saved results after a restart before claiming more work.
             recover(key);
             if (p.path("tickets").findValuesAsText("job").contains("running")) continue;
-            if (!Files.isRegularFile(root.resolve("auth/auth.json"))) { status(key, "Sign-in required"); continue; }
             String preferred = Board.agent(p);
             if (!Agents.adapter(preferred).cloudSupported()) {
               status(key, "Cloud execution does not support " + preferred + " yet");
               continue;
             }
+            if (!cloudCredentialsReady(preferred)) { status(key, "Sign-in required"); continue; }
             status(key, "Online · waiting");
             if (Worker.queued(p).isEmpty()) continue;
             execute(key, preferred);
@@ -145,13 +163,40 @@ class CloudWorker {
       String base = Runner.git(source, "rev-parse", "HEAD");
       saved.put("base", base);
       Path job = folder.resolve("job");
+      String normalized = Agents.normalize(agent);
       var runner = new Runner() {
         @Override void invoke(String exe, Path code, String prompt, Path out, Path schema) throws Exception {
-          var args = List.of("bash", root.resolve("run-stage.sh").toString(), run, schema == null ? "implement" : "review");
-          Runner.run(code, args, folder.resolve(schema == null ? "implementation.log" : "review.log"), prompt, 1830);
+          launchStage("Codex", code, prompt, schema);
+        }
+        @Override void invokeCursor(String exe, Path code, String prompt, Path out, Path schema) throws Exception {
+          Path log = folder.resolve(schema == null ? "implementation.log" : "review.log");
+          launchStage("Cursor", code, prompt, schema);
+          String raw = Files.readString(log).strip();
+          if (schema != null) Files.writeString(out, parseReview(raw).toString());
+          else Files.writeString(out, cursorResultText(raw));
+        }
+        void launchStage(String stageAgent, Path code, String prompt, Path schema) throws Exception {
+          var args = List.of(
+              "bash",
+              root.resolve("run-stage.sh").toString(),
+              run,
+              schema == null ? "implement" : "review",
+              stageAgent);
+          Runner.run(
+              code,
+              args,
+              folder.resolve(schema == null ? "implementation.log" : "review.log"),
+              prompt,
+              1830);
         }
       };
-      var result = runner.execute(Agents.normalize(agent), "codex", source, ticket, job, next -> { stage.set(next); scheduler.execute(beat); });
+      var result = runner.execute(
+          normalized,
+          normalized.equals("Cursor") ? "agent" : "codex",
+          source,
+          ticket,
+          job,
+          next -> { stage.set(next); scheduler.execute(beat); });
       check(!stoppedForLimit.get(), "Cloud job exceeded its time or disk limit.");
       saved.put("state", result.state().equals("error") ? "failed" : result.state()).put("note", result.note());
       if (result.state().equals("passed")) {

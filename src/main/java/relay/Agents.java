@@ -90,6 +90,11 @@ final class Agents {
     }
 
     @Override
+    public boolean cloudSupported() {
+      return true;
+    }
+
+    @Override
     public String resolve(Runner runner, Path repo) throws Exception {
       return runner.resolveCursor(repo);
     }

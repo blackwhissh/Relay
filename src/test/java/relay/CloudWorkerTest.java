@@ -145,4 +145,40 @@ class CloudWorkerTest {
     assertThrows(IllegalArgumentException.class, () -> CloudWorker.copyOutput(code, destination));
     assertFalse(Files.exists(destination.resolve("leak")));
   }
+
+  @Test void cloudAuthAndAgentSupportAreGatedPerPreferredAgent() throws Exception {
+    assertTrue(Agents.adapter("Cursor").cloudSupported());
+    assertFalse(worker.cloudCredentialsReady("Codex"));
+    assertFalse(worker.cloudCredentialsReady("Cursor"));
+    assertFalse(worker.cursorCloudCredentialsReady(""));
+    assertFalse(worker.cursorCloudCredentialsReady(null));
+
+    Files.createDirectories(worker.root.resolve("auth"));
+    Files.writeString(worker.root.resolve("auth/auth.json"), "{\"token\":\"codex\"}");
+    assertTrue(worker.cloudCredentialsReady("Codex"));
+    // Codex login alone does not satisfy a Cursor-preferred project.
+    assertFalse(worker.cloudCredentialsReady("Cursor"));
+
+    assertTrue(worker.cursorCloudCredentialsReady("cursor-test-key"));
+    Files.createDirectories(worker.root.resolve("auth/cursor"));
+    Files.writeString(worker.root.resolve("auth/cursor/auth.json"), "{\"accessToken\":\"cursor\"}");
+    assertTrue(worker.cloudCredentialsReady("Cursor"));
+    // Cursor login file does not replace Codex auth.json requirements.
+    Files.delete(worker.root.resolve("auth/auth.json"));
+    assertFalse(worker.cloudCredentialsReady("Codex"));
+    assertTrue(worker.cloudCredentialsReady("Cursor"));
+  }
+
+  @Test void cursorPreferredCloudProjectDoesNotReportUnsupportedAgent() throws Exception {
+    store.modify(null, b -> Board.action(b, obj("op", "project", "key", "PR", "values", obj("agent", "Cursor"))));
+    Files.createDirectories(worker.root.resolve("auth/cursor"));
+    Files.writeString(worker.root.resolve("auth/cursor/auth.json"), "{\"accessToken\":\"cursor\"}");
+    assertEquals("Cursor", Board.agent(Board.project(store.read("board"), "PR")));
+    assertTrue(Agents.adapter("Cursor").cloudSupported());
+    assertTrue(worker.cloudCredentialsReady("Cursor"));
+    worker.status("PR", "Online · waiting");
+    String state = s(Board.project(store.read("board"), "PR").path("cloudWorker"), "state");
+    assertEquals("Online · waiting", state);
+    assertFalse(state.contains("does not support"));
+  }
 }
