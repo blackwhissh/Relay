@@ -9,7 +9,8 @@ import java.util.List;
 /**
  * Registry of worker backends. To add another CLI agent: implement {@link Adapter}, append it to
  * {@link #ALL}, and ship any Connect/launcher scripts the UI or docs need. Board validation, the
- * settings picker, HostedWorker, Runner, and CloudWorker all read from this list.
+ * settings picker, HostedWorker, Runner, and CloudWorker all read from this list. Shared prompts
+ * and root {@code AGENTS.md} stay agent-agnostic so new adapters inherit the same cheap contract.
  */
 final class Agents {
   private Agents() {}

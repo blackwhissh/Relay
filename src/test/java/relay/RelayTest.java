@@ -150,6 +150,14 @@ class RelayTest {
   }
 
   @Test
+  void workerPromptsStayAgentAgnosticAndPointAtAgentsMd() {
+    assertTrue(Runner.workerRules().contains("AGENTS.md"));
+    assertFalse(Runner.workerRules().toLowerCase(Locale.ROOT).contains("codex only"));
+    assertTrue(Runner.implementInstructions().contains("docs-only"));
+    assertTrue(Runner.reviewInstructions().contains("supervisor"));
+  }
+
+  @Test
   void noChangesHintDetectsUsageLimit() throws Exception {
     Path log = temp.resolve("implementation.log");
     Files.writeString(
