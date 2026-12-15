@@ -94,8 +94,12 @@ class Runner {
     check(
         Files.isSameFile(repo, Path.of(git(repo, "rev-parse", "--show-toplevel"))),
         "Choose the repository root.");
+    // Strip embedded credentials (including insteadOf token rewrites) before matching owner/repo.
     String origin =
-        git(repo, "remote", "get-url", "origin").replaceFirst("/$", "").replaceFirst("\\.git$", "");
+        git(repo, "remote", "get-url", "origin")
+            .replaceFirst("/$", "")
+            .replaceFirst("\\.git$", "")
+            .replaceFirst("(?i)^https://[^/@]+@", "https://");
     check(
         origin.matches(
             "(?i)(https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)"

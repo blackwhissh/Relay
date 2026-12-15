@@ -29,9 +29,16 @@ Worker runs are **fresh sessions** (no prior chat). If a new agent could not fin
 
 When creating tickets for unattended Local/Cloud workers: put facts in the ticket or repo; name file paths; keep criteria checkout-verifiable. Do not assume Cursor vs Codex memory or this chat.
 
-## Preferred agent (multi-CLI)
+## Cloud Agents vs preferred worker CLI
 
-Each project has an `agent` preference from the board’s registered worker list (`agents` on `read_board` / UI). Today that includes Codex and Cursor; more adapters may appear. That preference chooses which CLI owns queued worker runs and queue labels. It is not a ticket field. Tell the user to change it in project settings when they want a different default. Do not invent ticket modes named after agents. Board tools and ticket text stay agent-agnostic so the same tickets work when the preferred agent changes.
+Owner operating model (see `docs/cloud-agents.md`):
+
+- **Relay administrator** — one long-lived Cursor Cloud Agent on the Relay repository. Improves Relay itself and helps plan tickets; not a website-launched swarm.
+- **Product agents** — one long-lived Cloud Agent per product GitHub repository. Owner opens that chat from phone or PC to implement that project’s tickets.
+- **Board** — plans, status, Review → Done. Keep the website simple; do not add or assume in-dashboard agent orchestration.
+- **Preferred agent** — project setting from the registered worker list (`agents` on `read_board` / UI: Codex, Cursor, future adapters). Chooses which **CLI** owns queued Local/Cloud worker runs and queue labels only. It is not a ticket field and not the Cloud Agent chat. Tell the user to change it in project settings when they want a different worker default. Do not invent ticket modes named after agents. Board tools and ticket text stay agent-agnostic.
+
+When the owner works a ticket in an interactive Cloud Agent chat, cancel any queued job for that ticket first (`cancel_queued`) so a Local/Cloud worker cannot claim it in parallel.
 
 ## Auto-queue
 

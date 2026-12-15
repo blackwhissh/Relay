@@ -326,8 +326,9 @@ function projectForm(p={}){
   ${pick('Run tickets on','execution',['Local','Cloud'],p.execution||'Local')}
   <div class="note">${esc(cloudStatus(p))}</div>
   <label class="check"><input type="checkbox" name="autoQueue" ${p.autoQueue?'checked':''}>Auto-queue ready Agent tickets</label>
-  <div class="footnote">When on (Local only), every ready Agent To do is queued: Agent mode, criteria set, no blockers, depends Done. Up to two may run at once; High priority first. Manual tickets are never auto-queued. Turning this on backfills current ready tickets and uses agent allowance when a worker is online.</div>
-  <div class="footnote">Worker agents are registered in the Relay service. This preference picks which CLI runs queued tickets and how the queue is labeled; MCP chat can still use any connected agent on the same board.</div>
+  <div class="footnote">Day to day: plan on this board, implement in a Cursor Cloud Agent chat (one long-lived agent per product repo; Relay itself has an administrator agent). The site does not launch those chats.</div>
+  <div class="footnote">When on (Local only), every ready Agent To do is queued: Agent mode, criteria set, no blockers, depends Done. Up to two may run at once; High priority first. Manual tickets are never auto-queued. Turning this on backfills current ready tickets and uses agent allowance when a worker is online. Leave off if you work tickets in Cloud Agent chats instead.</div>
+  <div class="footnote">Preferred agent picks which registered CLI runs queued Local/Cloud workers and how the queue is labeled — not which Cloud Agent chat to open. MCP chat can still use any connected agent on the same board.</div>
   <div class="divider stack">${field('GitHub repository','repo',p.repo,'placeholder="owner/repository"')}
   <label class="check"><input type="checkbox" name="sync" ${p.sync?'checked':''}>Enable hourly GitHub sync</label>
   <div class="footnote">Relay reads recent commits and checks while the app runs. Changing repositories clears linked commit IDs. Private repositories need a server token.</div></div>

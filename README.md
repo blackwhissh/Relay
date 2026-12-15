@@ -4,6 +4,7 @@ For repeatable planning and ticket execution with any registered worker CLI (Cod
 
 - Root [AGENTS.md](AGENTS.md) — short contract every unattended worker reads (copy [docs/templates/AGENTS.md](docs/templates/AGENTS.md) into other repos).
 - [Relay tickets skill](.agents/skills/relay-tickets/SKILL.md) — how interactive chats should plan and write cheap, self-contained tickets.
+- [Cloud agents operating model](docs/cloud-agents.md) — one Relay administrator Cloud Agent, one long-lived agent per product repo; the board stays the planner (no website agent swarm).
 
 Open a fresh agent chat in this checkout after pulling, then ask it to create Relay tickets or work on a selected ticket.
 
@@ -24,8 +25,9 @@ Stop the old dashboard, workers and MCP clients and back up the private data fol
 
 ## Preferred agent and work type
 
-- **Preferred agent** is a project setting drawn from the registered worker list (Codex and Cursor today). Change it whenever you want another tool to own queued runs and queue labels. MCP chat can still use any connected agent on the same board. Add a new CLI by implementing `Agents.Adapter` and appending it to the registry.
-- **Auto-queue** is a project setting (default off). On Local projects it queues every ready Agent To do when enabled or when a ticket becomes ready: Agent mode, criteria set, no blockers, depends Done. Manual tickets are never auto-queued. At most two jobs run at once; High priority is claimed first. On Cloud, queue or Run Agent explicitly unless product Auto-queue for Cloud is enabled.
+- **Cloud Agents (interactive)** — primary day-to-day path: one long-lived Cursor Cloud Agent for Relay (administrator), plus one per product repository. Triage on the board; implement in that chat. See [docs/cloud-agents.md](docs/cloud-agents.md).
+- **Preferred agent** is a project setting drawn from the registered worker list (Codex and Cursor today). It only chooses which **CLI** owns queued Local/Cloud worker runs and queue labels — not which Cloud Agent chat to open. MCP chat can still use any connected agent on the same board. Add a new CLI by implementing `Agents.Adapter` and appending it to the registry.
+- **Auto-queue** is a project setting (default off). On Local projects it queues every ready Agent To do when enabled or when a ticket becomes ready: Agent mode, criteria set, no blockers, depends Done. Manual tickets are never auto-queued. At most two jobs run at once; High priority is claimed first. On Cloud, queue or Run Agent explicitly unless product Auto-queue for Cloud is enabled. Leave Auto-queue off if you work tickets through Cloud Agent chats instead of workers.
 - **Work type** is per ticket: Manual or Agent. Plan generation and new tickets should classify it. Omitting `mode` on create lets the server classify from title, description and criteria. An explicit `mode` always wins. Legacy ticket values of `Codex` are treated as Agent.
 
 ## Working from Codex or Cursor
