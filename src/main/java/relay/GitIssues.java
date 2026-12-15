@@ -138,8 +138,13 @@ class GitIssues {
       if (!flag(live, "sync") || !s(live, "repo").equals(repo)) throw new Store.Conflict();
       for (var t : remote) {
         for (var old : live.withArray("tickets")) if (s(old, "id").equals(s(t, "id"))) {
-          for (String field : List.of("job", "result", "run", "worker", "stage", "heartbeatAt", "leaseUntil"))
+          for (String field : List.of("job", "result", "run", "worker", "stage", "activity", "heartbeatAt", "leaseUntil"))
             if (old.has(field)) t.set(field, old.get(field));
+          // Worker lifecycle is local until GitHub is patched; do not let a stale Issue body
+          // wipe In progress / Review while a job or result is still on the board.
+          if (s(old, "job").equals("running")) t.put("status", "In progress");
+          else if (s(old, "status").equals("Review") && old.has("result") && !old.path("result").isNull())
+            t.put("status", "Review");
           break;
         }
       }
@@ -153,10 +158,12 @@ class GitIssues {
 
   void apply(ObjectNode before, ObjectNode after, JsonNode change) throws Exception {
     String op = s(change, "op"), key = s(change, "key");
-    if (!Set.of("ticket", "comment", "move").contains(op)) return;
+    // worker_result must patch the Issue or the next refresh reloads Relay status: To do.
+    if (!Set.of("ticket", "comment", "move", "worker_result").contains(op)) return;
     var p = Board.project(after, key);
     if (!flag(p, "sync")) return;
     String repo = s(p, "repo"), id = s(change, "tid");
+    if (id.isEmpty() && op.equals("worker_result")) id = s(change.path("values"), "tid");
     var t = op.equals("ticket") && id.isEmpty() ? (ObjectNode) p.withArray("tickets").get(p.withArray("tickets").size() - 1) : Board.ticket(p, id);
     if (op.equals("comment")) {
       check(t.path("issueNumber").asInt() > 0, "Refresh GitHub Issues before commenting.");
