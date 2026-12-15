@@ -11,7 +11,9 @@
       ]
     },
     "evidence": {
-      "type": "string"
+      "type": "string",
+      "maxLength": 700,
+      "description": "Short owner-facing summary: what changed in plain language, which tests ran and passed or failed, and any gaps. No file dumps, method lists, temp paths, or internal identifiers."
     },
     "tests_run": {
       "type": "boolean"

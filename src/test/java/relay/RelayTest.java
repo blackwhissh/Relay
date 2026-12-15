@@ -135,6 +135,21 @@ class RelayTest {
   }
 
   @Test
+  void ownerNoteKeepsShortReadableEvidence() {
+    assertEquals("No test evidence was returned.", Runner.ownerNote(""));
+    assertEquals("Tests passed for login cache.", Runner.ownerNote("Tests passed for login cache."));
+    String noisy =
+        "Reviewed changes.\nCommands on temp copy C:\\Users\\User\\AppData\\Local\\Temp\\x: mvn test\n"
+            + "Suite passed.";
+    String cleaned = Runner.ownerNote(noisy);
+    assertTrue(cleaned.contains("Reviewed changes."));
+    assertTrue(cleaned.contains("Suite passed."));
+    assertFalse(cleaned.contains("C:\\Users\\"));
+    assertTrue(Runner.ownerNote("x".repeat(900)).endsWith("..."));
+    assertEquals(700, Runner.ownerNote("x".repeat(900)).codePointCount(0, Runner.ownerNote("x".repeat(900)).length()));
+  }
+
+  @Test
   void parseReviewAcceptsPlainAndCursorEnvelopeJson() throws Exception {
     var plain = Runner.parseReview(obj("verdict", "pass", "evidence", "ok", "tests_run", true).toString());
     assertEquals("pass", s(plain, "verdict"));

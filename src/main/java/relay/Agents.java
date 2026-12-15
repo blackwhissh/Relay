@@ -105,6 +105,7 @@ final class Agents {
     public String reviewHint(JsonNode schema) {
       return "\nRespond with a single JSON object only, matching this schema: "
           + schema
+          + " Keep evidence short and owner-facing (what changed, tests run, gaps)."
           + " Do not wrap it in markdown or add commentary outside the JSON object.";
     }
   }

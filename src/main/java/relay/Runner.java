@@ -363,8 +363,9 @@ class Runner {
         exe,
         code,
         rules
-            + "Implement this ticket. Add or update tests, run them and report evidence and gaps."
-            + " Leave edits in the working tree."
+            + "Implement this ticket. Add or update tests, run them and leave edits in the working"
+            + " tree. End with a short owner-facing summary: what changed, how you verified it, and"
+            + " any gaps. Keep that summary under 600 characters and avoid file dumps or temp paths."
             + brief,
         folder.resolve("implementation.txt"),
         null);
@@ -376,11 +377,13 @@ class Runner {
     String reviewPrompt =
         rules
             + "Independently review all changes including untracked files. Run relevant tests under"
-            + " read-only permissions. Do not modify code. Report commands, results, regressions"
-            + " and missing coverage. Pass only with successful tests and evidence for every"
-            + " criterion. Otherwise use fail or inconclusive."
+            + " read-only permissions. Do not modify code. Pass only with successful tests and clear"
+            + " evidence for every criterion. Otherwise use fail or inconclusive."
             + " For tests needing writable build output, copy the worktree to a temporary directory"
             + " and test that copy without changing the implementation worktree."
+            + " Put a short owner-facing note in evidence (max 700 characters): what changed in plain"
+            + " language, which tests you ran and their outcome, and any gaps. Do not list every"
+            + " file, method, or temp path."
             + brief
             + adapter.reviewHint(resource("review"));
     stage.accept("Reviewing");
@@ -389,11 +392,25 @@ class Runner {
     String evidence = result.path("evidence").isTextual() ? s(result, "evidence").strip() : "";
     boolean passed =
         flag(result, "tests_run") && s(result, "verdict").equals("pass") && !evidence.isEmpty();
-    return new Result(
-        passed ? "passed" : "failed",
-        evidence.isEmpty()
-            ? "No test evidence was returned."
-            : evidence.substring(0, Math.min(evidence.length(), 1600)));
+    return new Result(passed ? "passed" : "failed", ownerNote(evidence));
+  }
+
+  /** Board-facing run note: short, readable, no path dumps. */
+  static String ownerNote(String evidence) {
+    String text = evidence == null ? "" : evidence.strip().replace('\r', '\n');
+    if (text.isEmpty()) return "No test evidence was returned.";
+    var lines = new ArrayList<String>();
+    for (String line : text.split("\n")) {
+      String row = line.strip();
+      if (row.isEmpty()) continue;
+      if (row.contains("\\Users\\") || row.contains("/tmp/") || row.contains("%TEMP%")) continue;
+      if (row.startsWith("C:\\") || row.startsWith("/home/") || row.startsWith("/var/")) continue;
+      lines.add(row);
+    }
+    text = String.join("\n", lines).strip();
+    if (text.isEmpty()) text = evidence.strip();
+    if (text.codePointCount(0, text.length()) <= 700) return text;
+    return text.substring(0, text.offsetByCodePoints(0, 697)) + "...";
   }
 
   Result execute(String exe, Path repo, JsonNode ticket, Path folder) throws Exception {
