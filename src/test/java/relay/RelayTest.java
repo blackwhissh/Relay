@@ -540,6 +540,16 @@ class RelayTest {
   }
 
   @Test
+  void boardUiPrefersLatestOverlappingCycle() throws Exception {
+    String js = Files.readString(Path.of("ui/app.js"));
+    assertTrue(js.contains("const activeCycle="));
+    assertTrue(js.contains("c.start>=best.start?c:best"));
+    assertTrue(js.contains("date(c.start)} – ${date(c.end)}"));
+    assertTrue(js.contains("cycle=e.target.value;render()"));
+    assertTrue(js.contains("!cycle||t.cycle===cycle"));
+  }
+
+  @Test
   void mcpEditsAndConflicts() throws Exception {
     assertEquals(
         14, bridge.respond(obj("id", 1, "method", "tools/list")).at("/result/tools").size());

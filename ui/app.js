@@ -41,6 +41,14 @@ const progress=list=>list.length?Math.round(list.filter(t=>t.status==='Done').le
 const bar=rows=>`<div class="progress"><b style="width:${progress(rows)}%"></b></div>`
 const find=id=>current()?.tickets.find(t=>t.id===id)
 const current=()=>data?.projects.find(p=>p.key===project)
+/** Cycle covering today; if several overlap, prefer the latest start (current focus). */
+const coversToday=(c,today)=>c.start<=today&&c.end>=today
+const activeCycle=(p,selected='')=>{
+  if(selected)return p.cycles.find(c=>c.name===selected)||null
+  const open=p.cycles.filter(c=>coversToday(c,data.today))
+  if(!open.length)return null
+  return open.reduce((best,c)=>c.start>=best.start?c:best)
+}
 const agentNames=()=>Array.isArray(data?.agents)&&data.agents.length?data.agents:['Codex','Cursor']
 const agentOf=p=>{const names=agentNames();return names.includes(p?.agent)?p.agent:names[0]}
 const cloudStatus=p=>{
@@ -88,7 +96,8 @@ function login(){
   app.innerHTML=`<main class="signin"><form class="stack" id="login">${logo}<h1>Open your workspace</h1><p class="muted">Sign in to manage your projects and tickets.</p>${field('Passphrase','password','','type="password" required autocomplete="current-password" autofocus')}<button class="primary">Sign in ${icon('arrow')}</button><div class="issue"></div></form></main>`
 }
 function choose(k){
-  project=k;tab='board';search=cycle='';filter='All';showFilters=selecting=false;selected.clear();lane=0
+  project=k;tab='board';search='';filter='All';showFilters=selecting=false;selected.clear();lane=0
+  cycle=activeCycle(data?.projects.find(p=>p.key===k)||{cycles:[]})?.name||''
   localStorage.setItem('relay-project',k);closeModal();render()
 }
 async function start(){
@@ -132,8 +141,8 @@ function detail(p){
   ${tab==='plan'?planning(p):tab==='pulse'?review(p):boardView(p)}`
 }
 function boardView(p){
-  const c=p.cycles.find(c=>cycle?c.name===cycle:c.start<=data.today&&c.end>=data.today)
-  const rows=p.tickets.filter(t=>!c||t.cycle===c.name)
+  const c=cycle?p.cycles.find(x=>x.name===cycle)||null:null
+  const rows=p.tickets.filter(t=>!cycle||t.cycle===cycle)
   const blocked=rows.filter(t=>t.blockedBy.length&&t.status!=='Done').length
   return `<div class="summary"><div class="row"><span class="cycle-icon">${icon('cycle')}</span><div><h3>${esc(c?.name||'Project progress')}</h3><small>${c?date(c.start)+' – '+date(c.end):'All tickets'}</small></div></div>
   <div class="grow"><div class="split small"><span>${rows.filter(t=>t.status==='Done').length} of ${rows.length} completed</span><b>${progress(rows)}%</b></div>${bar(rows)}</div>
@@ -288,9 +297,14 @@ document.addEventListener('keydown',e=>{
 })
 
 function planning(p){
+  const currentCycle=activeCycle(p)
   return `<div class="grid"><section class="box stack"><div class="split"><h2>Project plan</h2>${cmd('settings','Edit','line')}</div><p>${esc(p.plan||'Describe the goal and milestones in project settings.')}</p></section>
   <section class="box"><div class="split"><h2>Cycles</h2>${cmd('cycle',icon('add')+'New cycle','line')}</div>
-  ${p.cycles.map((c,i)=>`<div class="entry"><div class="grow"><h3>${esc(c.name)}</h3><small>${esc(c.start)} to ${esc(c.end)}</small></div>${cmd('showcycle:'+i,progress(p.tickets.filter(t=>t.cycle===c.name))+'% done '+icon('arrow'))}</div>`).join('')||'<p class="muted">Add dates to start a cycle.</p>'}</section></div>`
+  ${p.cycles.map((c,i)=>{
+    const rows=p.tickets.filter(t=>t.cycle===c.name)
+    const on=currentCycle&&currentCycle.name===c.name
+    return `<div class="entry"><div class="grow"><h3>${esc(c.name)}${on?' '+badge('Current','ai'):''}</h3><small>${date(c.start)} – ${date(c.end)} · ${rows.length} ticket${rows.length===1?'':'s'}</small></div>${cmd('showcycle:'+i,progress(rows)+'% done '+icon('arrow'))}</div>`
+  }).join('')||'<p class="muted">Add dates to start a cycle.</p>'}</section></div>`
 }
 function review(p){
   const r=p.report
@@ -334,7 +348,7 @@ function ticketForm(t={},index=0){
   ${area('Description','description',t.description,'maxlength="4000" placeholder="Context and scope"')}
   <div class="fields">${pick('Status','status',states,t.status||states[index])}${pick('Priority','priority',['High','Medium','Low'],t.priority||'Medium')}
   ${pick('Work type','mode',['Manual','Agent'],t.mode||'Manual')}${field('Due date','due',t.due||'','type="date"')}
-  ${pick('Cycle','cycle',['',...p.cycles.map(c=>c.name)],t.cycle??(cycle||p.cycles.find(c=>c.start<=data.today&&c.end>=data.today)?.name||''))}
+  ${pick('Cycle','cycle',['',...p.cycles.map(c=>c.name)],t.cycle??(cycle||activeCycle(p)?.name||''))}
   ${field('External blocker','blocker',t.blocker,'maxlength="350" placeholder="None"')}</div>
   ${deps.length?`<details ${t.depends?.length?'open':''}><summary>Blocked by other tickets (${t.depends?.length||0})</summary><div class="checklist">${deps.map(x=>`<label class="check"><input type="checkbox" name="depends" value="${x.id}" ${t.depends?.includes(x.id)?'checked':''}>${esc(x.id+' · '+x.title)}</label>`).join('')}</div></details>`:''}
   ${area('Acceptance criteria','criteria',t.criteria,'maxlength="3000" placeholder="What must pass? Required to queue for '+agent+'."')}
@@ -405,7 +419,7 @@ document.addEventListener('submit',async e=>{
 document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;cards()}})
 document.addEventListener('input',e=>{if(e.target.closest('#ticket'))suggest()})
 document.addEventListener('change',e=>{
-  if(e.target.id==='cycle'){cycle=e.target.value;cards()}
+  if(e.target.id==='cycle'){cycle=e.target.value;render()}
   if(e.target.matches('#ticket select[name=mode]')){modeTouched=true;suggest()}
 })
 document.addEventListener('keydown',e=>{
