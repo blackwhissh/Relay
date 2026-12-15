@@ -640,10 +640,18 @@ class RelayTest {
         new Worker(
             store,
             new Runner() {
-              String executable(Path p) {
+              @Override
+              String executable(Path path, String agent) {
                 return "stub";
               }
 
+              @Override
+              void invoke(String agent, String exe, Path code, String prompt, Path out, Path schema)
+                  throws Exception {
+                invoke(exe, code, prompt, out, schema);
+              }
+
+              @Override
               void invoke(String exe, Path code, String prompt, Path out, Path schema)
                   throws Exception {
                 assertEquals("", git(code, "remote"));
