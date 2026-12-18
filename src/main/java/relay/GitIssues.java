@@ -111,18 +111,29 @@ class GitIssues {
     return t;
   }
 
+  private List<JsonNode> pages(String repo, String path) throws Exception {
+    var rows = new ArrayList<JsonNode>();
+    for (int page = 1; ; page++) {
+      var batch = request(repo, path + "per_page=100&page=" + page, "GET", null);
+      check(batch.isArray(), "Expected a GitHub list.");
+      batch.forEach(rows::add);
+      if (batch.size() < 100) return rows;
+    }
+  }
+
   List<ObjectNode> read(String repo) throws Exception {
-    var issues = request(repo, "/issues?state=all&per_page=100", "GET", null);
-    check(issues.isArray() && issues.size() < 100, "Too many GitHub Issues for this Relay version.");
+    // Read oldest first so new issues and PRs don't shift earlier pages during a refresh.
+    var issues = pages(repo, "/issues?state=all&sort=created&direction=asc&");
     var tickets = new ArrayList<ObjectNode>();
     for (var issue : issues) {
       if (issue.has("pull_request")) continue;
       var t = ticket(issue);
       if (t == null) continue;
-      var comments = request(repo, "/issues/" + t.path("issueNumber").asInt() + "/comments?per_page=100", "GET", null);
-      check(comments.isArray() && comments.size() < 100, "Too many comments on GitHub Issue #" + t.path("issueNumber").asInt());
       var list = t.putArray("comments");
-      for (var c : comments) list.add(obj("text", s(c, "body"), "at", s(c, "created_at"), "url", s(c, "html_url")));
+      if (issue.path("comments").asInt(-1) != 0) {
+        for (var c : pages(repo, "/issues/" + t.path("issueNumber").asInt() + "/comments?"))
+          list.add(obj("text", s(c, "body"), "at", s(c, "created_at"), "url", s(c, "html_url")));
+      }
       tickets.add(t);
     }
     tickets.sort(Comparator.comparingInt(t -> t.path("issueNumber").asInt()));
