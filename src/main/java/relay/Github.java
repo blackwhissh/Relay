@@ -100,7 +100,9 @@ class Github {
     var report = obj();
     try {
       issues.refresh(store, p);
-      if (!at.isEmpty() && OffsetDateTime.parse(at).toInstant().plusSeconds(3600).isAfter(Instant.now()))
+      // A failed refresh isn't a completed hourly review. Clear it on the next successful poll.
+      if (!p.path("report").has("error") && !at.isEmpty()
+          && OffsetDateTime.parse(at).toInstant().plusSeconds(3600).isAfter(Instant.now()))
         return;
       report.setAll(inspect(Board.project(store.read("board"), s(p, "key"))));
     } catch (InterruptedException e) {
@@ -108,7 +110,7 @@ class Github {
     } catch (Exception e) {
       report.put(
           "error",
-          e instanceof ApiError ? e.getMessage() : "Could not read GitHub. Retrying in an hour.");
+          e instanceof ApiError ? e.getMessage() : "Could not read GitHub. Retrying on the next poll.");
     }
     report.put("at", now());
     try {
