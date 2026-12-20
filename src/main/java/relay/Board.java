@@ -59,6 +59,31 @@ class Board {
     return text;
   }
 
+  /** Append sanitized live transcript lines from a heartbeat. */
+  static void appendLive(ObjectNode target, JsonNode live) {
+    check(live != null && live.isArray() && live.size() <= 80, "Invalid live");
+    var ring = target.withArray("live");
+    String previous = ring.isEmpty() ? "" : s(ring.get(ring.size() - 1), "message");
+    for (var entry : live) {
+      String message;
+      if (entry.isTextual()) message = entry.asText("").strip();
+      else if (entry.isObject()) message = s(entry, "message").strip();
+      else throw new IllegalArgumentException("Invalid live");
+      check(
+          !message.isEmpty()
+              && message.codePointCount(0, message.length()) <= 80
+              && !message.contains("/")
+              && !message.contains("\\")
+              && !message.contains("://")
+              && !message.contains("`"),
+          "Invalid activity");
+      if (message.equals(previous)) continue;
+      ring.add(obj("message", message, "at", now()));
+      previous = message;
+    }
+    while (ring.size() > 80) ring.remove(0);
+  }
+
   static void event(ObjectNode p, String message) {
     var events = p.withArray("events");
     events.insert(0, obj("message", message, "at", now()));
@@ -116,7 +141,7 @@ class Board {
   }
 
   static void settings(ObjectNode p, ObjectNode v) {
-    fields(v, "key name description repo sync plan agent execution autoQueue");
+    fields(v, "key name description repo sync plan agent execution autoQueue model");
     var before = s(p, "repo");
     boolean sync = flag(p, "sync");
     String key = s(p, "key");
@@ -124,6 +149,7 @@ class Board {
     if (!p.has("agent") || s(p, "agent").isBlank()) p.put("agent", "Codex");
     if (!p.has("execution")) p.put("execution", "Local");
     if (!p.has("autoQueue")) p.put("autoQueue", false);
+    if (!p.has("model")) p.put("model", "");
     check(Set.of("Local", "Cloud").contains(s(p, "execution")), "Choose Local or Cloud execution.");
     check(p.get("autoQueue").isBoolean(), "Auto-queue must be true or false.");
     check(
@@ -133,6 +159,7 @@ class Board {
     field(p, "name", 1, 65);
     field(p, "description", 0, 2000);
     field(p, "plan", 0, 6000);
+    field(p, "model", 0, 120);
     check(Agents.known(s(p, "agent")), "Preferred agent must be one of " + Agents.NAMES);
     p.put("agent", Agents.normalize(s(p, "agent")));
     String repo = field(p, "repo", 0, 140);
@@ -180,6 +207,8 @@ class Board {
                 false,
                 "agent",
                 "Codex",
+                "model",
+                "",
                 "sample",
                 false,
                 "epoch",
@@ -290,23 +319,26 @@ class Board {
         claimed.put("job", "running").put("status", "In progress").put("run", run)
             .put("worker", worker).put("stage", "Starting").put("activity", "Preparing the workspace")
             .put("heartbeatAt", now())
-            .put("leaseUntil", Instant.now().plusSeconds(lease).toString());
+            .put("leaseUntil", Instant.now().plusSeconds(lease).toString())
+            .putArray("live");
         event(p, run + " · hosted worker claimed " + s(claimed, "id"));
       }
       case "heartbeat" -> {
-        fields(v, "tid run leaseSeconds stage activity");
+        fields(v, "tid run leaseSeconds stage activity live");
         var target = ticket(p, field(v, "tid", 1, 80));
         check(s(target, "run").equals(field(v, "run", 3, 80)) && s(target, "job").equals("running"), "Job ownership changed.");
         int lease = v.path("leaseSeconds").asInt();
         check(lease >= 30 && lease <= 3600, "Invalid lease duration.");
         String stage = v.has("stage") ? field(v, "stage", 0, 40) : "";
         check(stage.isEmpty() || Set.of("Starting", "Implementing", "Reviewing").contains(stage), "Invalid worker stage.");
-        target.put("leaseUntil", Instant.now().plusSeconds(lease).toString()).put("heartbeatAt", now());
+        var targetObject = (ObjectNode) target;
+        targetObject.put("leaseUntil", Instant.now().plusSeconds(lease).toString()).put("heartbeatAt", now());
         if (!stage.isEmpty() && !stage.equals(s(target, "stage"))) {
-          ((ObjectNode) target).put("stage", stage);
+          targetObject.put("stage", stage);
           event(p, s(target, "id") + " · " + stage);
         }
-        if (v.has("activity")) ((ObjectNode) target).put("activity", activity(v));
+        if (v.has("activity")) targetObject.put("activity", activity(v));
+        if (v.has("live")) appendLive(targetObject, v.get("live"));
       }
       case "worker_result" -> {
         fields(v, "tid run state note");
@@ -323,6 +355,7 @@ class Board {
         targetObject.remove("activity");
         targetObject.remove("heartbeatAt");
         targetObject.remove("leaseUntil");
+        targetObject.remove("live");
         targetObject.put("status", "Review").set("result", obj("state", state, "at", now(), "note", field(v, "note", 0, 4000), "worker", worker, "run", run, "agent", agent(p)));
         event(p, s(target, "id") + " · hosted worker " + state + " · Awaiting owner review");
       }
@@ -338,6 +371,7 @@ class Board {
         target.remove("activity");
         target.remove("heartbeatAt");
         target.remove("leaseUntil");
+        target.remove("live");
         event(p, s(target, "id") + " · expired worker lease recovered");
       }
       default -> throw new IllegalArgumentException("Unknown board action");

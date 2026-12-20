@@ -5,6 +5,7 @@ import static relay.Json.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Registry of worker backends. To add another CLI agent: implement {@link Adapter}, append it to
@@ -20,9 +21,11 @@ final class Agents {
   static final List<String> NAMES = ALL.stream().map(Adapter::id).toList();
 
   static String normalize(String value) {
+    String raw = value == null ? "" : value.strip();
+    if (raw.isEmpty()) return ALL.get(0).id();
     for (Adapter adapter : ALL)
-      if (adapter.id().equalsIgnoreCase(value == null ? "" : value.strip())) return adapter.id();
-    return ALL.get(0).id();
+      if (adapter.id().equalsIgnoreCase(raw)) return adapter.id();
+    throw new IllegalArgumentException("Unknown agent: " + raw);
   }
 
   static boolean known(String value) {
@@ -34,7 +37,7 @@ final class Agents {
   static Adapter adapter(String name) {
     String id = normalize(name);
     for (Adapter adapter : ALL) if (adapter.id().equals(id)) return adapter;
-    return ALL.get(0);
+    throw new IllegalArgumentException("Unknown agent: " + name);
   }
 
   interface Adapter {
@@ -48,6 +51,24 @@ final class Agents {
     /** Whether the Relay cloud supervisor can run this agent in its isolated job image. */
     default boolean cloudSupported() {
       return false;
+    }
+
+    /** Secret names this adapter may receive. Other workspace keys stay out of the child. */
+    default List<String> secretNames() {
+      return List.of();
+    }
+
+    /** True when a saved API key is enough to start without an interactive CLI login. */
+    default boolean savedKeyEnough() {
+      return false;
+    }
+
+    default void inject(Map<String, String> env, Map<String, String> keys) {
+      if (keys == null) return;
+      for (String name : secretNames()) {
+        String value = keys.get(name);
+        if (value != null && !value.isBlank()) env.put(name, value);
+      }
     }
 
     default String reviewHint(JsonNode schema) {
@@ -65,6 +86,16 @@ final class Agents {
 
     @Override
     public boolean cloudSupported() {
+      return true;
+    }
+
+    @Override
+    public List<String> secretNames() {
+      return List.of("CODEX_API_KEY");
+    }
+
+    @Override
+    public boolean savedKeyEnough() {
       return true;
     }
 
@@ -93,6 +124,25 @@ final class Agents {
     @Override
     public boolean cloudSupported() {
       return true;
+    }
+
+    @Override
+    public List<String> secretNames() {
+      return List.of("CURSOR_API_KEY");
+    }
+
+    @Override
+    public boolean savedKeyEnough() {
+      return true;
+    }
+
+    @Override
+    public void inject(Map<String, String> env, Map<String, String> keys) {
+      Adapter.super.inject(env, keys);
+      if (keys == null) return;
+      String grok = keys.get("GROK_BUILD_API_KEY");
+      if (grok != null && !grok.isBlank() && !env.containsKey("CURSOR_API_KEY"))
+        env.put("GROK_BUILD_API_KEY", grok);
     }
 
     @Override

@@ -230,7 +230,8 @@ class RelayTest {
     assertEquals("Cursor", Agents.normalize("cursor"));
     assertEquals(List.of("Codex", "Cursor"), Agents.NAMES);
     assertEquals("Cursor", Agents.adapter("Cursor").id());
-    assertEquals("Codex", Agents.adapter("unknown").id());
+    assertThrows(IllegalArgumentException.class, () -> Agents.adapter("unknown"));
+    assertThrows(IllegalArgumentException.class, () -> Agents.normalize("Claude"));
     assertTrue(Agents.adapter("Codex").cloudSupported());
     assertTrue(Agents.adapter("Cursor").cloudSupported());
   }
@@ -262,21 +263,102 @@ class RelayTest {
     bridge.call("claim_ticket", obj("key", "PR", "version", version(store.read("board")), "run", "run-live",
         "worker", "desktop", "leaseSeconds", 60, "execution", "Local"));
     assertEquals("Preparing the workspace", s(ticket(p(), "PR-1"), "activity"));
+    assertTrue(ticket(p(), "PR-1").path("live").isArray());
     bridge.call("heartbeat_ticket", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1",
-        "run", "run-live", "leaseSeconds", 60, "stage", "Implementing", "activity", "Editing the checkout"));
+        "run", "run-live", "leaseSeconds", 60, "stage", "Implementing", "activity", "Editing the checkout",
+        "live", List.of("Editing files", "Running a command")));
     assertEquals("Implementing", s(ticket(p(), "PR-1"), "stage"));
     assertEquals("Editing the checkout", s(ticket(p(), "PR-1"), "activity"));
+    assertEquals(2, ticket(p(), "PR-1").get("live").size());
+    assertEquals("Editing files", s(ticket(p(), "PR-1").get("live").get(0), "message"));
     assertThrows(IllegalArgumentException.class, () -> bridge.call("heartbeat_ticket",
         obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-live",
             "leaseSeconds", 60, "activity", "Opened D:/Java/Relay/secret.env")));
+    assertThrows(IllegalArgumentException.class, () -> bridge.call("heartbeat_ticket",
+        obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1", "run", "run-live",
+            "leaseSeconds", 60, "live", List.of("Opened D:/secret.env"))));
     assertEquals("Editing the checkout", s(ticket(p(), "PR-1"), "activity"));
     assertEquals("Editing the checkout", HostedWorker.phrase("Implementing"));
     assertEquals("Checking the change", HostedWorker.phrase("Reviewing"));
     bridge.call("report_ticket_result", obj("key", "PR", "version", version(store.read("board")), "tid", "PR-1",
         "run", "run-live", "state", "passed", "note", "Tests passed"));
     assertEquals("", s(ticket(p(), "PR-1"), "activity"));
+    assertTrue(ticket(p(), "PR-1").path("live").isMissingNode());
     assertEquals("passed", s(ticket(p(), "PR-1").path("result"), "state"));
     assertFalse(s(ticket(p(), "PR-1").path("result"), "at").isBlank());
+  }
+
+  @Test
+  void liveEventsReturnsChronologicalSanitizedLines() throws Exception {
+    Path log = temp.resolve("stream.log");
+    Files.writeString(
+        log,
+        "{\"type\":\"system\",\"subtype\":\"init\"}\n"
+            + "{\"type\":\"tool_call\",\"subtype\":\"started\",\"tool_call\":{\"editToolCall\":{}}}\n"
+            + "{\"type\":\"tool_call\",\"subtype\":\"started\",\"tool_call\":{\"editToolCall\":{}}}\n"
+            + "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\",\"command\":\"secret\"}}\n");
+    var lines = Presentation.liveEvents(log, 80);
+    assertEquals(
+        List.of("Agent session started", "Editing files", "Running a command"),
+        lines.stream().map(n -> s(n, "message")).toList());
+    assertEquals("Running a command", Presentation.latestActivity(log));
+    assertTrue(lines.stream().noneMatch(n -> s(n, "message").contains("secret")));
+  }
+
+  @Test
+  void liveEndpointServesSanitizedLines() throws Exception {
+    task(obj("mode", "Agent"));
+    queue("PR-1");
+    bridge.call(
+        "claim_ticket",
+        obj(
+            "key",
+            "PR",
+            "version",
+            version(store.read("board")),
+            "run",
+            "cloud-0123456789abcdef",
+            "worker",
+            "cloud",
+            "leaseSeconds",
+            60,
+            "execution",
+            "Local"));
+    Path root = temp.resolve("cloud-root");
+    Path runDir = Files.createDirectories(root.resolve("runs").resolve("cloud-0123456789abcdef"));
+    Files.writeString(
+        runDir.resolve("implementation.log"),
+        "{\"type\":\"tool_call\",\"subtype\":\"started\",\"tool_call\":{\"shellToolCall\":{}}}\n"
+            + "{\"type\":\"tool_call\",\"subtype\":\"completed\",\"tool_call\":{\"shellToolCall\":{}}}\n");
+    System.setProperty("relay.cloud.root", root.toString());
+    try (var web = new Web(store, "", 0);
+        var client = HttpClient.newHttpClient()) {
+      web.auth.password("live password");
+      web.start();
+      URI base = URI.create("http://127.0.0.1:" + web.server.getAddress().getPort());
+      var handler = HttpResponse.BodyHandlers.ofString();
+      assertEquals(401, client.send(HttpRequest.newBuilder(base.resolve("/live?key=PR&tid=PR-1")).build(), handler).statusCode());
+      var login =
+          client.send(
+              HttpRequest.newBuilder(base.resolve("/login"))
+                  .header("X-Relay", "1")
+                  .POST(HttpRequest.BodyPublishers.ofString(obj("password", "live password").toString()))
+                  .build(),
+              handler);
+      String cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+      var live =
+          client.send(
+              HttpRequest.newBuilder(base.resolve("/live?key=PR&tid=PR-1")).header("Cookie", cookie).build(),
+              handler);
+      assertEquals(200, live.statusCode());
+      var body = parse(live.body());
+      assertEquals("PR-1", s(body, "tid"));
+      assertEquals(2, body.get("lines").size());
+      assertEquals("Running a command", s(body.get("lines").get(0), "message"));
+      assertEquals("Command finished", s(body.get("lines").get(1), "message"));
+    } finally {
+      System.clearProperty("relay.cloud.root");
+    }
   }
 
   @Test
@@ -547,6 +629,25 @@ class RelayTest {
     assertTrue(js.contains("date(c.start)} – ${date(c.end)}"));
     assertTrue(js.contains("cycle=e.target.value;render()"));
     assertTrue(js.contains("!cycle||t.cycle===cycle"));
+    assertTrue(js.contains("live?key="));
+    assertTrue(js.contains("live-feed"));
+    assertTrue(js.contains("API keys"));
+    assertTrue(js.contains("name=\"model\"") || js.contains("'model'"));
+    assertTrue(js.contains("activeRun||queuePanel?2000"));
+  }
+
+  @Test
+  void boardUiUsesCloudAgentsNotRunAgent() throws Exception {
+    String js = Files.readString(Path.of("ui/app.js"));
+    assertTrue(js.contains("Copy brief for Cloud Agent"));
+    assertTrue(js.contains("Optional unattended workers (advanced)"));
+    assertTrue(js.contains("This site has no AI chat"));
+    assertFalse(js.contains("Run Agent"));
+    assertFalse(js.contains("data-act=\"run:"));
+    assertFalse(js.contains("data-act=\"enqueue\""));
+    assertFalse(js.contains("Select tickets"));
+    assertTrue(Files.isRegularFile(Path.of("docs/cloud-agents.md")));
+    assertTrue(Files.readString(Path.of("docs/cloud-agents.md")).contains("No AI chat in the Relay website"));
   }
 
   @Test
@@ -752,6 +853,43 @@ class RelayTest {
     var t = ticket(p(), "PR-1");
     assertEquals("Review", s(t, "status"));
     assertEquals("passed", s(t.get("result"), "state"));
+  }
+
+  @Test
+  void reviewFailsWhenWorkingTreeChanges() throws Exception {
+    Path repo = Files.createDirectory(temp.resolve("review-guard"));
+    Runner.git(repo, "init");
+    Files.writeString(repo.resolve("a.txt"), "initial");
+    Runner.git(repo, "add", "a.txt");
+    Runner.git(repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture");
+    var runner =
+        new Runner() {
+          @Override
+          void invoke(String exe, Path code, String prompt, Path out, Path schema) throws Exception {
+            if (schema == null) Files.writeString(code.resolve("a.txt"), "changed");
+            else {
+              Files.writeString(code.resolve("a.txt"), "reviewed");
+              Files.writeString(
+                  out, obj("tests_run", true, "verdict", "pass", "evidence", "Looks fine").toString());
+            }
+          }
+        };
+    Path folder = temp.resolve("review-guard-run");
+    var result = runner.execute("Codex", "stub", repo, obj("id", "PR-1"), folder);
+    assertEquals("failed", result.state());
+    assertTrue(result.note().contains("Review modified the working tree"));
+  }
+
+  @Test
+  void projectModelIsAcceptedAndUnknownAgentRejected() throws Exception {
+    change("project", "", obj("model", "gpt-5"));
+    assertEquals("gpt-5", s(p(), "model"));
+    bridge.call(
+        "update_project",
+        obj("key", "PR", "version", version(store.read("board")), "model", "sonnet"));
+    assertEquals("sonnet", s(p(), "model"));
+    assertThrows(
+        IllegalArgumentException.class, () -> change("project", "", obj("agent", "Claude")));
   }
 
   @Test

@@ -35,13 +35,16 @@ class Presentation {
       var project = (ObjectNode) p;
       project.put("agent", agent(p));
       project.put("autoQueue", flag(p, "autoQueue"));
+      project.put("model", s(p, "model"));
       for (var t : p.get("tickets")) {
         var ticket = (ObjectNode) t;
         ticket.put("mode", mode(t));
         if (s(t, "job").equals("running") && s(t, "activity").isBlank()
             && s(t, "run").matches("cloud-[a-f0-9]{16}")) {
-          Path runs = Path.of(System.getenv().getOrDefault("RELAY_CLOUD_ROOT", "/opt/relay-cloud"), "runs");
-          Path log = runs.resolve(s(t, "run")).resolve(s(t, "stage").equals("Reviewing") ? "review.log" : "implementation.log");
+          Path log =
+              cloudRuns()
+                  .resolve(s(t, "run"))
+                  .resolve(s(t, "stage").equals("Reviewing") ? "review.log" : "implementation.log");
           String seen = latestActivity(log);
           if (!seen.isBlank()) ticket.put("activity", seen);
         }
@@ -56,18 +59,38 @@ class Presentation {
 
   record Tip(long rank, String id, String message) {}
 
+  static Path cloudRuns() {
+    String root =
+        System.getProperty(
+            "relay.cloud.root",
+            System.getenv().getOrDefault("RELAY_CLOUD_ROOT", "/opt/relay-cloud"));
+    return Path.of(root, "runs");
+  }
+
   /**
    * Short safe status from an agent log. Codex JSONL and Cursor stream-json only — no paths,
    * commands, or raw model dumps.
    */
   static String latestActivity(Path log) {
+    var events = liveEvents(log, 1);
+    return events.isEmpty() ? "" : s(events.getLast(), "message");
+  }
+
+  /**
+   * Chronological sanitized action lines from an agent log. Codex JSONL and Cursor stream-json
+   * only — consecutive duplicates collapsed; never paths, URLs, commands, or raw dumps.
+   */
+  static List<ObjectNode> liveEvents(Path log, int max) {
+    int limit = Math.max(1, Math.min(max, 80));
+    var out = new ArrayList<ObjectNode>();
     try (var channel = Files.newByteChannel(log, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
       long start = Math.max(0, channel.size() - 65536);
       channel.position(start);
       ByteBuffer tail = ByteBuffer.allocate(65536);
       while (tail.hasRemaining() && channel.read(tail) > 0) {}
       String[] lines = StandardCharsets.UTF_8.decode(tail.flip()).toString().split("\n");
-      for (int i = lines.length - 1; i >= (start == 0 ? 0 : 1); i--) {
+      String previous = "";
+      for (int i = start == 0 ? 0 : 1; i < lines.length; i++) {
         JsonNode event;
         try {
           event = parse(lines[i]);
@@ -75,10 +98,45 @@ class Presentation {
           continue;
         }
         String seen = activityFromEvent(event);
-        if (!seen.isBlank()) return seen;
+        if (seen.isBlank() || seen.equals(previous)) continue;
+        out.add(obj("message", seen));
+        previous = seen;
       }
     } catch (IOException ignored) { /* A stage can be starting or its log may have rotated. */ }
-    return "";
+    if (out.size() > limit) return new ArrayList<>(out.subList(out.size() - limit, out.size()));
+    return out;
+  }
+
+  /** Browser live feed for one ticket — cloud logs on disk, otherwise the ticket live ring. */
+  static ObjectNode liveView(ObjectNode board, String key, String tid) {
+    var p = Board.project(board, key);
+    var t = Board.ticket(p, tid);
+    var result =
+        obj(
+            "tid",
+            tid,
+            "job",
+            s(t, "job"),
+            "stage",
+            s(t, "stage"),
+            "activity",
+            s(t, "activity"),
+            "heartbeatAt",
+            s(t, "heartbeatAt"));
+    var lines = result.putArray("lines");
+    if (s(t, "job").equals("running") && s(t, "run").matches("cloud-[a-f0-9]{16}")) {
+      Path log =
+          cloudRuns()
+              .resolve(s(t, "run"))
+              .resolve(s(t, "stage").equals("Reviewing") ? "review.log" : "implementation.log");
+      for (var line : liveEvents(log, 80)) lines.add(line);
+    } else if (t.path("live").isArray()) {
+      for (var line : t.get("live")) {
+        String message = s(line, "message");
+        if (!message.isBlank()) lines.add(obj("message", message, "at", s(line, "at")));
+      }
+    }
+    return result;
   }
 
   static String activityFromEvent(JsonNode event) {

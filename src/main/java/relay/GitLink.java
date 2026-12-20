@@ -44,6 +44,35 @@ record GitLink(String key, Path repo, String host) {
     return call("read_board", obj("key", key));
   }
 
+  /** Non-MCP SSH fetch of adapter keys. Callers must not print the returned values. */
+  Map<String, String> credentials(String agent) throws Exception {
+    check(Agents.known(agent), "Unknown agent: " + agent);
+    var command =
+        List.of(
+            "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host,
+            "RELAY_DATA=/opt/relay/data", "/opt/jdk/bin/java", "-jar", "/opt/relay/relay.jar",
+            "credentials", Agents.adapter(agent).id());
+    var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    var outputFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+      try { return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip(); }
+      catch (IOException ex) { throw new RuntimeException(ex); }
+    });
+    if (!process.waitFor(60, TimeUnit.SECONDS)) {
+      process.destroyForcibly();
+      throw new IOException("Hosted credentials did not respond.");
+    }
+    var output = outputFuture.join();
+    check(process.exitValue() == 0, "Hosted credentials fetch failed.");
+    var body = parse(output);
+    check(body.isObject(), "Invalid credentials response.");
+    var out = new LinkedHashMap<String, String>();
+    body.properties().forEach(entry -> {
+      if (entry.getValue().isTextual() && !entry.getValue().asText("").isBlank())
+        out.put(entry.getKey(), entry.getValue().asText());
+    });
+    return out;
+  }
+
   void update(String id, String status, String message) throws Exception {
     for (int attempt = 0; attempt < 4; attempt++) {
       var state = board();

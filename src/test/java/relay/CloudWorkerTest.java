@@ -122,6 +122,10 @@ class CloudWorkerTest {
         "\n{\"type\":\"tool_call\",\"subtype\":\"started\",\"tool_call\":{\"editToolCall\":{\"args\":{\"path\":\"secret.env\"}}}}\n",
         StandardOpenOption.APPEND);
     assertEquals("Editing files", Presentation.latestActivity(log));
+    var stream = Presentation.liveEvents(log, 80);
+    assertEquals("Command succeeded", s(stream.get(0), "message"));
+    assertEquals("Running a command", s(stream.get(1), "message"));
+    assertEquals("Editing files", s(stream.get(2), "message"));
     assertEquals(
         "Reading files",
         Presentation.activityFromEvent(
@@ -167,6 +171,24 @@ class CloudWorkerTest {
     Files.delete(worker.root.resolve("auth/auth.json"));
     assertFalse(worker.cloudCredentialsReady("Codex"));
     assertTrue(worker.cloudCredentialsReady("Cursor"));
+
+    new Secrets(store).save("CODEX_API_KEY", "codex-cloud-key");
+    assertTrue(worker.cloudCredentialsReady("Codex"));
+    new Secrets(store).save("CODEX_API_KEY", "");
+    new Secrets(store).save("CURSOR_API_KEY", "cursor-cloud-key");
+    assertTrue(worker.cloudCredentialsReady("Cursor"));
+    assertFalse(worker.cloudCredentialsReady("Codex"));
+  }
+
+  @Test
+  void cloudStageScriptKeepsCodexAndCursorCredentialsIndependent() throws Exception {
+    String script = Files.readString(Path.of("deploy/cloud-worker/run-stage.sh"));
+    assertTrue(script.contains("CODEX_API_KEY"));
+    assertTrue(script.contains("codex.env"));
+    assertTrue(script.contains("auth/auth.json:/auth/auth.json"));
+    assertFalse(script.contains("Codex jobs mount Cursor"));
+    assertTrue(script.contains("--mode ask"));
+    assertTrue(script.contains("rm -f \"$job/../cursor.env\" \"$job/../codex.env\""));
   }
 
   @Test void cursorPreferredCloudProjectDoesNotReportUnsupportedAgent() throws Exception {

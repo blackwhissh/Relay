@@ -1,8 +1,10 @@
 # Cloud worker
 
-Select **Cloud** under **Run tickets on** in project settings to run eligible tickets on the Relay server. Set **Preferred agent** to Codex or Cursor. Confirm **Run Agent** on a ticket. The supervisor checks for new work every four seconds and claims one job at a time. Local Git Pull and Push still use the helper on the computer with the linked checkout.
+Advanced / optional. Day-to-day work uses Cursor Cloud Agents; the board UI does not start workers (see [cloud-agents.md](cloud-agents.md)).
 
-Cursor Grok Build API keys (`CURSOR_API_KEY`) are supported for unattended cloud jobs.
+To use the server worker: under project settings → **Optional unattended workers**, set **Worker location** to Cloud and **Worker CLI** to Codex or Cursor. Queue tickets via MCP or Auto-queue (not the website). The supervisor checks for new work every four seconds and claims one job at a time. Local Git Pull and Push still use the helper on the computer with the linked checkout.
+
+Saved dashboard keys are preferred. Cursor accepts vault `CURSOR_API_KEY`, then `CURSOR_API_KEY` / `GROK_BUILD_API_KEY` in `/opt/relay/relay.env`. Codex accepts vault or env `CODEX_API_KEY` (`codex exec` does not use `OPENAI_API_KEY`) and falls back to device-auth `auth/auth.json`. Optional project **Model** wins over `CURSOR_AGENT_MODEL`. Extra CLIs (Claude Code, Gemini CLI) are the next slice.
 
 Workers for every preferred agent read root `AGENTS.md` (when present) for project conventions; keep that file short so cloud runs stay cheap.
 
@@ -10,20 +12,22 @@ Workers for every preferred agent read root `AGENTS.md` (when present) for proje
 
 On the project board, open **Agent activity** to see queued and running tickets. The panel shows the ticket, stage, worker name, latest command or file-change event, and last update. **Open ticket** opens the same run in its ticket. The activity panel refreshes while it is visible. After a run, select **Recent results → View result** to read the review evidence. A failed or interrupted run moves to Review so the owner can inspect it.
 
-The server clones the linked repository’s default branch for each run. The preferred agent edits the isolated checkout. A separate reviewer opens the implementation read-only and can test a temporary copy. A passing review triggers publication to a new branch and a draft PR. The owner decides whether to merge. Configure commit authorship with RELAY_COMMIT_NAME and RELAY_COMMIT_EMAIL on the worker service. The default identity is Relay <relay@localhost>.
+The server clones the linked repository’s default branch for each run. The preferred agent edits the isolated checkout. A separate reviewer opens the implementation read-only and can test a temporary copy. A passing review triggers publication to `relay/<ticket>-<run>` and a draft PR. The owner decides whether to merge. Configure commit authorship with RELAY_COMMIT_NAME and RELAY_COMMIT_EMAIL on the worker service. The default identity is Relay <relay@localhost>.
 
 ## Server setup
 
 The tested server runs Debian 13, systemd 257, Docker and Java 21. The service files use the existing Relay account named User. The supervisor needs Git, the Docker CLI, iptables, unprivileged user namespaces and noninteractive permission to start and stop its systemd job units. The dashboard and worker share the SQLite board and have separate JAR files.
 
 1. Copy the files in deploy/cloud-worker and the built target/relay.jar into /opt/relay-cloud, owned by the Relay service account. Run bash /opt/relay-cloud/install.sh as that account. The installer builds the image (Codex CLI and Cursor Agent CLI), prepares its read-only filesystem, configures the isolated job network and starts the supervisor.
-2. Sign in for each agent you will run (see below). Codex and Cursor credentials are independent; the supervisor only requires the credentials that match the project’s preferred agent.
+2. Sign in for each agent you will run (see below). Codex and Cursor credentials are independent; the supervisor only requires the credentials that match the project’s preferred agent. Prefer saving keys in the hosted dashboard **API keys** panel so local, hosted and cloud workers share one vault. `relay.env` remains a fallback.
 3. For projects using Maven, populate /opt/relay-cloud/m2 with public dependencies from a trusted build of the project. Each job gets a private temporary copy and can run Maven offline. Jobs requiring additional tools or dependencies need them provisioned in the image or cache.
 4. The GitHub credential configured in /opt/relay/relay.env needs Contents and Pull requests read/write to publish changes, plus Issues read/write for ticket sync. Select Cloud for the project after the runtime and login checks pass.
 
-### Codex device auth
+### Codex API key or device auth
 
-Run the server login below and approve the device sign-in with the Codex account that should run tickets. The login file is stored under `/opt/relay-cloud/auth/auth.json` (CODEX_HOME). Codex’s job sandbox denies that file to shell tools inside the stage.
+Prefer `CODEX_API_KEY` from the vault or `/opt/relay/relay.env`. The supervisor writes a run-local env file for the stage and deletes it when the stage ends. Codex jobs do not mount Cursor’s `auth/cursor` directory.
+
+If no API key is saved, run the server login below and approve the device sign-in with the Codex account that should run tickets. The login file is stored under `/opt/relay-cloud/auth/auth.json` (CODEX_HOME). Codex’s job sandbox denies that file to shell tools inside the stage. Only `auth.json` is mounted, not the Cursor login subdirectory.
 
 ~~~sh
 docker run --rm -it --user "$(id -u):$(id -g)" \
@@ -33,7 +37,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" \
 
 ### Cursor headless auth
 
-Prefer an API key. The cloud host has no browser, so put `CURSOR_API_KEY` in `/opt/relay/relay.env` (loaded by `relay-cloud-worker.service`) and restart the worker. The supervisor passes the key into Cursor stages as an environment variable and does not mount Codex’s `auth.json` into those jobs.
+Prefer an API key. Save `CURSOR_API_KEY` in the dashboard vault, or put it in `/opt/relay/relay.env` (loaded by `relay-cloud-worker.service`) and restart the worker. The supervisor reads the vault first, then env, and does not mount Codex’s `auth.json` into Cursor jobs. Run-local `cursor.env` files are deleted after each stage.
 
 ~~~sh
 # /opt/relay/relay.env (owner-only)
@@ -69,4 +73,4 @@ Private run files and logs live under /opt/relay-cloud/runs. When updating the w
 
 ## Validation
 
-Run mvn verify on the final source. For the server release probe, create a fresh /opt/relay-cloud/runs/cloud-<16 hex digits>/job/code checkout and initialize its Git metadata. Create probe-auth/auth.json beside job with a nonempty disposable marker. Run bash run-stage.sh <run-name> probe from /opt/relay-cloud. The probe checks the memory and network boundaries, masked marker, read-only Git metadata and full offline Maven build. Use Run Agent on a real hosted ticket (Codex and Cursor preferred agents) to verify pickup, actual command execution, live activity and the review outcome.
+Run mvn verify on the final source. For the server release probe, create a fresh /opt/relay-cloud/runs/cloud-<16 hex digits>/job/code checkout and initialize its Git metadata. Create probe-auth/auth.json beside job with a nonempty disposable marker. Run bash run-stage.sh <run-name> probe from /opt/relay-cloud. The probe checks the memory and network boundaries, masked marker, read-only Git metadata and full offline Maven build. Queue a real hosted ticket via MCP (Codex and Cursor worker CLIs) to verify pickup, actual command execution, live activity and the review outcome.

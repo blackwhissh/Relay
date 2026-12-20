@@ -15,6 +15,12 @@ public class Main {
     Store store = new Store(root.resolve(System.getenv().getOrDefault("RELAY_DATA", "data")));
     switch (mode) {
       case "bridge" -> new Bridge(store).run();
+      case "credentials" -> {
+        check(options.size() == 1, "Use credentials Codex|Cursor");
+        String agent = options.removeFirst();
+        check(Agents.known(agent), "Unknown agent: " + agent);
+        System.out.println(new Secrets(store).credentials(agent));
+      }
       case "cloud-worker" -> new CloudWorker(store, Path.of(System.getenv().getOrDefault("RELAY_CLOUD_ROOT", "/opt/relay-cloud"))).run();
       case "gitlink" -> {
         check(options.size() >= 2 && options.size() <= 3,
@@ -56,7 +62,7 @@ public class Main {
         new Worker(store, new Runner()).run(key, repo, max, watch, recover);
       }
       case "server" -> serve(store, options);
-      default -> throw new IllegalArgumentException("Choose server, bridge, queue or worker.");
+      default -> throw new IllegalArgumentException("Choose server, bridge, queue, worker or credentials.");
     }
   }
 

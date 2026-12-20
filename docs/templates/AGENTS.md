@@ -25,6 +25,10 @@ Ready for Agent mode only if a fresh clone + this file are enough: one outcome, 
 - Code changes: run focused tests. Docs-only: verify text and diff scope.
 - Short owner-facing summary; no path dumps.
 
+## Interactive Cloud Agents
+
+Give this repository one long-lived Cursor Cloud Agent (environment scoped to this repo). Use the Relay board for tickets; copy the agent brief and implement in that chat. The Relay site has no AI chat and does not start workers. Do not share one Cloud Agent across unrelated product repos.
+
 ## Project-specific notes
 
 - Build / test command:

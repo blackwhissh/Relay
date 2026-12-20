@@ -45,9 +45,9 @@ record Bridge(Store store) {
     var request = pick(args, "tid ids values").put("key", key);
     switch (name) {
       case "create_project" ->
-          request.put("op", "new").set("values", pick(args, "key name description plan agent"));
+          request.put("op", "new").set("values", pick(args, "key name description plan agent model"));
       case "update_project" ->
-          request.put("op", "project").set("values", pick(args, "name description plan agent repo sync execution autoQueue"));
+          request.put("op", "project").set("values", pick(args, "name description plan agent repo sync execution autoQueue model"));
       case "add_cycle" -> request.put("op", "cycle").set("values", pick(args, "name start end"));
       case "add_comment" -> request.put("op", "comment").set("values", pick(args, "text"));
       case "save_ticket" -> request.put("op", "ticket");
@@ -55,7 +55,7 @@ record Bridge(Store store) {
       case "cancel_queued" -> request.put("op", "cancel");
       case "request_git" -> request.put("op", "git_request").set("values", pick(args, "kind"));
       case "claim_ticket" -> request.put("op", "claim").set("values", pick(args, "run worker leaseSeconds execution"));
-      case "heartbeat_ticket" -> request.put("op", "heartbeat").set("values", pick(args, "tid run leaseSeconds stage activity"));
+      case "heartbeat_ticket" -> request.put("op", "heartbeat").set("values", pick(args, "tid run leaseSeconds stage activity live"));
       case "report_ticket_result" -> request.put("op", "worker_result").set("values", pick(args, "tid run state note"));
       case "recover_ticket" -> request.put("op", "recover_ticket").set("values", pick(args, "tid"));
       case "report_git_result" ->

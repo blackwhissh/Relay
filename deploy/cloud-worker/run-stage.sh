@@ -23,8 +23,18 @@ binds=("$job:/job")
 env_opts=(-E HOME=/tmp/relay-home -E JAVA_HOME=/opt/java/openjdk
   -E PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/bin:/opt/java/openjdk/bin:/usr/share/maven/bin
   -E 'JAVA_TOOL_OPTIONS=-Xmx256m -Duser.home=/tmp/relay-home -Dmaven.repo.local=/tmp/relay-m2')
+cleanup() {
+  rm -f "$job/../cursor.env" "$job/../codex.env"
+}
+trap cleanup EXIT
 if [[ "$stage" == review ]]; then
   opts+=(-p "BindReadOnlyPaths=$job/code:/job/code")
+fi
+model=""
+if [[ -f "$job/../model.txt" ]]; then
+  model=$(tr -d '\r\n' < "$job/../model.txt")
+elif [[ "$agent" == Cursor && -n "${CURSOR_AGENT_MODEL:-}" ]]; then
+  model="$CURSOR_AGENT_MODEL"
 fi
 if [[ "$agent" == Cursor ]]; then
   # Prefer API keys from the supervisor environment so Codex auth.json is never mounted.
@@ -45,18 +55,35 @@ if [[ "$agent" == Cursor ]]; then
     echo "Cursor cloud credentials missing (CURSOR_API_KEY or auth/cursor/auth.json)." >&2
     exit 1
   fi
-  cli=(/usr/local/bin/agent -p --force --trust --workspace /job/code --output-format stream-json)
-  # Optional faster/cheaper model for cloud stages (set CURSOR_AGENT_MODEL in relay.env).
-  if [[ -n "${CURSOR_AGENT_MODEL:-}" ]]; then
-    cli+=(--model "$CURSOR_AGENT_MODEL")
+  if [[ "$stage" == review ]]; then
+    cli=(/usr/local/bin/agent -p --mode ask --trust --workspace /job/code --output-format stream-json)
+  else
+    cli=(/usr/local/bin/agent -p --force --trust --workspace /job/code --output-format stream-json)
+  fi
+  if [[ -n "$model" ]]; then
+    cli+=(--model "$model")
   fi
 
-else
-  binds+=("$auth:/auth")
-  env_opts+=(-E CODEX_HOME=/auth)
+elif [[ "$stage" != probe ]]; then
+  if [[ -n "${CODEX_API_KEY:-}" ]]; then
+    # API-key path: run-local env file, never mount Codex or Cursor login files.
+    codex_env="$job/../codex.env"
+    umask 077
+    printf 'CODEX_API_KEY=%s\n' "$CODEX_API_KEY" > "$codex_env"
+    chmod 600 "$codex_env"
+    opts+=(-p "EnvironmentFile=$codex_env")
+    env_opts+=(-E CODEX_HOME=/tmp/relay-home)
+  else
+    # Device-auth fallback mounts only Codex auth.json, not Cursor's auth/cursor directory.
+    binds+=("$auth/auth.json:/auth/auth.json")
+    env_opts+=(-E CODEX_HOME=/auth)
+  fi
   cli=(/usr/local/bin/codex --no-daemon -a never -c 'default_permissions="job"'
     -c 'permissions.job.network={enabled=true,allow_local_binding=true,allow_upstream_proxy=false,domains={"localhost"="allow","127.0.0.1"="allow"}}'
     -c "permissions.job.filesystem={\":root\"=\"read\", \"/job/code\"=\"$access\", \"/job/code/.git\"=\"read\", \"/tmp\"=\"write\", \"/auth/auth.json\"=\"deny\"}")
+  if [[ -n "$model" ]]; then
+    cli+=(--model "$model")
+  fi
 fi
 if [[ "$stage" == probe ]]; then
   # The release probe uses a disposable marker instead of the server login.

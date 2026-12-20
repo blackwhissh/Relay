@@ -85,7 +85,7 @@ class Store {
   }
 
   // Liveness updates use the same transaction lock as edits. They do not invalidate
-  // an open ticket form or its Run Agent confirmation on another device.
+  // an open ticket form on another device.
   ObjectNode modify(Long expected, Consumer<ObjectNode> change, boolean bumpVersion) throws SQLException {
     return write(
         db -> {

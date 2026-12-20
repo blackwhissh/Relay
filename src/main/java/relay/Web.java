@@ -18,11 +18,13 @@ class Web implements AutoCloseable {
   final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
   final ExecutorService requests = Executors.newFixedThreadPool(8);
   final Github github;
+  final Secrets secrets;
 
   Web(Store store, String host, int port) throws IOException {
     this.store = store;
     this.auth = new Auth(store);
     this.github = new Github(store);
+    this.secrets = new Secrets(store);
     this.host = host;
     check(host.isEmpty() || host.matches("[a-zA-Z0-9.-]+"), "RELAY_HOST must be a hostname.");
     cookie = host.isEmpty() ? "relay_session" : "__Host-relay";
@@ -106,6 +108,19 @@ class Web implements AutoCloseable {
     return value;
   }
 
+  static Map<String, String> query(String raw) {
+    var out = new LinkedHashMap<String, String>();
+    if (raw == null || raw.isBlank()) return out;
+    for (String part : raw.split("&")) {
+      int split = part.indexOf('=');
+      if (split <= 0) continue;
+      out.put(
+          URLDecoder.decode(part.substring(0, split), UTF_8),
+          URLDecoder.decode(part.substring(split + 1), UTF_8));
+    }
+    return out;
+  }
+
   JsonNode route(HttpExchange x) throws Exception {
     String authority = header(x, "Host"), hostname = authority.replaceFirst(":[0-9]+$", "");
     check(
@@ -127,7 +142,7 @@ class Web implements AutoCloseable {
     for (String entry : header(x, "Cookie").split(";"))
       if (entry.strip().startsWith(cookie + "="))
         token = entry.strip().substring(cookie.length() + 1);
-    if (read && !path.equals("/board")) {
+    if (read && !path.equals("/board") && !path.equals("/live") && !path.equals("/secrets")) {
       if (path.equals("/")) path = "/ui/index.html";
       String type =
           Map.of(
@@ -164,7 +179,20 @@ class Web implements AutoCloseable {
       return obj("ok", true);
     }
     if (!auth.valid(token)) throw new ErrorResponse(401, "Sign in to your workspace.");
+    if (read && path.equals("/live")) {
+      var q = query(x.getRequestURI().getRawQuery());
+      String key = q.getOrDefault("key", ""), tid = q.getOrDefault("tid", "");
+      check(!key.isBlank() && !tid.isBlank(), "Missing key or tid");
+      return Presentation.liveView(store.read("board"), key, tid);
+    }
+    if (read && path.equals("/secrets")) return secrets.status();
     if (read) return Presentation.present(store.read("board"));
+    if (path.equals("/secrets")) {
+      var body = body(x);
+      String id = s(body, "id"), value = body.path("value").isTextual() ? s(body, "value") : "";
+      secrets.save(id, value);
+      return secrets.status();
+    }
     if (!path.equals("/change")) throw new ErrorResponse(404, "Unknown path");
     var change = body(x);
     var result = store.modifyExternal(version(change), b -> Board.action(b, change),

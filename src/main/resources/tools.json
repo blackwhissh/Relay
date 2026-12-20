@@ -47,6 +47,10 @@
           ],
           "type": "string",
           "description": "Preferred agent for queued work. Defaults to Codex."
+        },
+        "model": {
+          "type": "string",
+          "description": "Optional model name passed to the worker CLI. Not a credential."
         }
       },
       "required": [
@@ -77,7 +81,8 @@
         "execution": { "type": "string" },
         "repo": { "type": "string" },
         "sync": { "type": "boolean" },
-        "autoQueue": { "type": "boolean", "description": "When true on a Local project, ready Agent tickets are queued automatically." }
+        "autoQueue": { "type": "boolean", "description": "When true on a Local project, ready Agent tickets are queued automatically." },
+        "model": { "type": "string", "description": "Optional model name passed to the worker CLI. Not a credential." }
       },
       "required": ["version", "key"],
       "additionalProperties": false
@@ -391,7 +396,7 @@
   {
     "name": "heartbeat_ticket",
     "description": "Renew a hosted worker ticket lease.",
-    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "tid":{"type":"string"}, "run":{"type":"string"}, "leaseSeconds":{"type":"integer"}, "stage":{"type":"string"}, "activity":{"type":"string"}}, "required":["version","key","tid","run","leaseSeconds"], "additionalProperties":false },
+    "inputSchema": { "type": "object", "properties": { "version": {"type":"integer"}, "key":{"type":"string"}, "tid":{"type":"string"}, "run":{"type":"string"}, "leaseSeconds":{"type":"integer"}, "stage":{"type":"string"}, "activity":{"type":"string"}, "live":{"type":"array","items":{"type":"string"}}}, "required":["version","key","tid","run","leaseSeconds"], "additionalProperties":false },
     "annotations": {"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}
   },
   {

@@ -32,18 +32,37 @@ class CloudWorker {
   }
 
   /**
-   * Codex jobs need {@code auth/auth.json} (CODEX_HOME). Cursor prefers {@code CURSOR_API_KEY} from
-   * the supervisor environment, or a documented login file at {@code auth/cursor/auth.json}.
+   * Codex jobs accept vault/env {@code CODEX_API_KEY} or {@code auth/auth.json}. Cursor prefers
+   * vault then {@code CURSOR_API_KEY}/{@code GROK_BUILD_API_KEY}, or {@code auth/cursor/auth.json}.
    */
   boolean cloudCredentialsReady(String agent) {
-    if (Agents.normalize(agent).equals("Cursor")) return cursorCloudCredentialsReady();
-    return Files.isRegularFile(root.resolve("auth/auth.json"));
+    var adapter = Agents.adapter(agent);
+    if (adapter.id().equals("Cursor")) return cursorCloudCredentialsReady();
+    return Secrets.present(adapterKey("CODEX_API_KEY"))
+        || Files.isRegularFile(root.resolve("auth/auth.json"));
   }
 
   boolean cursorCloudCredentialsReady() {
-    return cursorApiKeyPresent(System.getenv("CURSOR_API_KEY"))
-        || cursorApiKeyPresent(System.getenv("GROK_BUILD_API_KEY"))
+    return cursorApiKeyPresent(adapterKey("CURSOR_API_KEY"))
+        || cursorApiKeyPresent(Secrets.env("GROK_BUILD_API_KEY"))
         || Files.isRegularFile(root.resolve("auth/cursor/auth.json"));
+  }
+
+  String adapterKey(String name) {
+    try {
+      String vault = new Secrets(store).get(name);
+      if (Secrets.present(vault)) return vault;
+    } catch (Exception ignored) {
+    }
+    return Secrets.env(name);
+  }
+
+  Map<String, String> adapterSecrets(String agent) {
+    try {
+      return new Secrets(store).forAdapter(agent);
+    } catch (Exception ex) {
+      return Map.of();
+    }
   }
 
   static boolean cursorApiKeyPresent(String apiKey) {
@@ -146,13 +165,25 @@ class CloudWorker {
     var saved = obj("tid", tid, "run", run, "state", "interrupted", "note", "Cloud job did not return a result.");
     var scheduler = Executors.newSingleThreadScheduledExecutor();
     var stage = new java.util.concurrent.atomic.AtomicReference<>("Starting");
+    var activity = new java.util.concurrent.atomic.AtomicReference<>("Preparing the workspace");
     Instant started = Instant.now();
     var stoppedForLimit = new java.util.concurrent.atomic.AtomicBoolean();
     Runnable beat = () -> {
-      try { mutate(key, "heartbeat", obj("tid", tid, "run", run, "leaseSeconds", 180, "stage", stage.get())); }
-      catch (Exception ex) { System.err.println(tid + " heartbeat: " + ex.getClass().getSimpleName()); }
+      try {
+        mutate(key, "heartbeat", obj("tid", tid, "run", run, "leaseSeconds", 180, "stage", stage.get(), "activity", activity.get()));
+      } catch (Exception ex) {
+        System.err.println(tid + " heartbeat: " + ex.getClass().getSimpleName());
+      }
     };
     scheduler.scheduleAtFixedRate(beat, 0, 30, TimeUnit.SECONDS);
+    scheduler.scheduleAtFixedRate(() -> {
+      String current = stage.get();
+      Path log = folder.resolve(current.equals("Reviewing") ? "review.log" : "implementation.log");
+      String seen = Presentation.latestActivity(log);
+      if (seen.isBlank()) return;
+      String previous = activity.getAndSet(seen);
+      if (!seen.equals(previous)) scheduler.execute(beat);
+    }, 2, 2, TimeUnit.SECONDS);
     scheduler.scheduleAtFixedRate(() -> {
       try {
         if (budgetExceeded(folder, started)) { stoppedForLimit.set(true); stopStages(run); }
@@ -168,17 +199,21 @@ class CloudWorker {
       String base = Runner.git(source, "rev-parse", "HEAD");
       saved.put("base", base);
       Path job = folder.resolve("job");
-      String normalized = Agents.normalize(agent);
+      String normalized = Agents.adapter(agent).id();
+      String model = s(p, "model");
+      if (!model.isBlank()) Files.writeString(folder.resolve("model.txt"), model);
+      final var secrets = adapterSecrets(normalized);
       var runner = new Runner() {
-        @Override void invoke(String exe, Path code, String prompt, Path out, Path schema) throws Exception {
-          launchStage("Codex", code, prompt, schema);
-        }
-        @Override void invokeCursor(String exe, Path code, String prompt, Path out, Path schema) throws Exception {
+        @Override void invoke(String stageAgent, String exe, Path code, String prompt, Path out, Path schema)
+            throws Exception {
+          var adapter = Agents.adapter(stageAgent);
           Path log = folder.resolve(schema == null ? "implementation.log" : "review.log");
-          launchStage("Cursor", code, prompt, schema);
-          String raw = Files.readString(log).strip();
-          if (schema != null) Files.writeString(out, parseReview(raw).toString());
-          else Files.writeString(out, cursorResultText(raw));
+          launchStage(adapter.id(), code, prompt, schema);
+          if (adapter.id().equals("Cursor")) {
+            String raw = Files.readString(log).strip();
+            if (schema != null) Files.writeString(out, parseReview(raw).toString());
+            else Files.writeString(out, cursorResultText(raw));
+          }
         }
         void launchStage(String stageAgent, Path code, String prompt, Path schema) throws Exception {
           var args = List.of(
@@ -192,33 +227,47 @@ class CloudWorker {
               args,
               folder.resolve(schema == null ? "implementation.log" : "review.log"),
               prompt,
-              1830);
+              1830,
+              secrets);
         }
       };
+      runner.model = model;
+      runner.keys = secrets;
       var result = runner.execute(
           normalized,
           normalized.equals("Cursor") ? "agent" : "codex",
           source,
           ticket,
           job,
-          next -> { stage.set(next); scheduler.execute(beat); });
+          next -> {
+            stage.set(next);
+            activity.set(next.equals("Reviewing") ? "Checking the change" : next.equals("Implementing") ? "Editing the checkout" : "Preparing the workspace");
+            scheduler.execute(beat);
+          });
       check(!stoppedForLimit.get(), "Cloud job exceeded its time or disk limit.");
-      saved.put("state", result.state().equals("error") ? "failed" : result.state()).put("note", result.note());
+      saved.put("state", result.state().equals("error") ? "failed" : result.state())
+          .put("note", Secrets.redact(result.note(), secrets.values()));
       if (result.state().equals("passed")) {
         try {
           saved.setAll(publish(repoName, tid, run, source, job.resolve("code"), result.note()));
         } catch (Exception ex) {
           System.err.println(tid + " publication: " + ex.getMessage());
-          saved.put("state", "interrupted").put("note", "Review passed. Publication failed. Check the server token's Contents and Pull requests write permissions. Changes are retained in run " + run + ".\n" + result.note());
+          saved.put("state", "interrupted").put("note", Secrets.redact("Review passed. Publication failed. Check the server token's Contents and Pull requests write permissions. Changes are retained in run " + run + ".\n" + result.note(), secrets.values()));
         }
       }
     } catch (Exception ex) {
       // Raw command output and credentials remain outside tickets. Authentication errors are explicit in server logs.
-      System.err.println(tid + " cloud run: " + ex.getClass().getSimpleName() + " · " + ex.getMessage());
+      System.err.println(
+          tid
+              + " cloud run: "
+              + ex.getClass().getSimpleName()
+              + " · "
+              + Secrets.redact(ex.getMessage(), adapterSecrets(agent).values()));
       saved.put("state", "interrupted").put("note", "Cloud execution or publication failed. No automatic retry; inspect server run " + run + ".");
     } finally {
       scheduler.shutdown(); scheduler.awaitTermination(65, TimeUnit.SECONDS);
       stopStages(run);
+      deleteRunSecrets(folder);
       Path temporary = folder.resolve("result.json.tmp");
       Files.writeString(temporary, saved.toString(), StandardOpenOption.CREATE_NEW);
       Files.move(temporary, folder.resolve("result.json"), StandardCopyOption.ATOMIC_MOVE);
@@ -242,6 +291,16 @@ class CloudWorker {
       }
     }
     return false;
+  }
+
+  static void deleteRunSecrets(Path folder) {
+    if (folder == null) return;
+    for (String name : List.of("cursor.env", "codex.env")) {
+      try {
+        Files.deleteIfExists(folder.resolve(name));
+      } catch (Exception ignored) {
+      }
+    }
   }
 
   void stopStages(String run) {
@@ -297,7 +356,7 @@ class CloudWorker {
     String author = System.getenv().getOrDefault("RELAY_COMMIT_NAME", "Relay");
     String email = System.getenv().getOrDefault("RELAY_COMMIT_EMAIL", "relay@localhost");
     Runner.git(publisher, "-c", "user.name=" + author, "-c", "user.email=" + email, "-c", "core.hooksPath=/dev/null", "commit", "-m", tid + " implementation");
-    String sha = Runner.git(publisher, "rev-parse", "HEAD"), branch = "codex/" + tid.toLowerCase(Locale.ROOT) + "-" + run;
+    String sha = Runner.git(publisher, "rev-parse", "HEAD"), branch = "relay/" + tid.toLowerCase(Locale.ROOT) + "-" + run;
     Runner.git(publisher, "remote", "set-url", "origin", "https://github.com/" + repo + ".git");
     trustedGit(publisher, "push", "origin", "HEAD:refs/heads/" + branch);
     var github = new GitIssues();

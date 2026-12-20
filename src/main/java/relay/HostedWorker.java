@@ -17,8 +17,11 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
     System.out.println("Connecting to hosted Relay " + key + " on " + host + "...");
     JsonNode initial = connect(bridge);
     Runner.validate(initial.get("project"), repo);
-    String initialAgent = Agents.normalize(s(initial.get("project"), "agent"));
-    System.out.println("Using " + initialAgent + ": " + new Runner().executable(repo, initialAgent));
+    String initialAgent = Agents.adapter(s(initial.get("project"), "agent")).id();
+    var boot = new Runner();
+    boot.model = s(initial.get("project"), "model");
+    boot.keys = bridge.credentials(initialAgent);
+    System.out.println("Using " + initialAgent + ": " + boot.executable(repo, initialAgent));
     System.out.println("Connected. Watching for queued tickets. Press Ctrl+C to stop.");
     int remaining = limit;
     while (remaining > 0) {
@@ -59,10 +62,12 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
       var heartbeat = Executors.newSingleThreadScheduledExecutor();
       var stage = new AtomicReference<>("Starting");
       var activity = new AtomicReference<>(phrase("Starting"));
+      var pendingLive = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+      var lastLive = new AtomicReference<>("");
       Runnable beat = () -> {
         try {
           attempt(id + " · heartbeat", 2, 0,
-              () -> sendHeartbeat(bridge, id, run, stage.get(), activity.get()));
+              () -> sendHeartbeat(bridge, id, run, stage.get(), activity.get(), drainLive(pendingLive)));
         } catch (Exception ex) {
           if (!heartbeat.isShutdown())
             System.err.println(id + " · heartbeat " + (retryable(ex) ? "will retry" : "stopped")
@@ -73,19 +78,40 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
       heartbeat.scheduleAtFixedRate(() -> {
         String current = stage.get();
         Path log = folder.resolve(current.equals("Reviewing") ? "review.log" : "implementation.log");
+        var events = Presentation.liveEvents(log, 80);
+        int start = 0;
+        String last = lastLive.get();
+        if (!last.isEmpty()) {
+          for (int i = events.size() - 1; i >= 0; i--) {
+            if (s(events.get(i), "message").equals(last)) {
+              start = i + 1;
+              break;
+            }
+          }
+        }
+        for (int i = start; i < events.size(); i++) {
+          String message = s(events.get(i), "message");
+          pendingLive.add(message);
+          lastLive.set(message);
+        }
         String seen = Presentation.latestActivity(log);
         if (seen.isBlank()) seen = phrase(current);
         String previous = activity.getAndSet(seen);
-        if (!seen.equals(previous)) {
+        if (!seen.equals(previous) || !pendingLive.isEmpty()) {
           System.out.println(id + " · " + current + " · " + seen);
           heartbeat.execute(beat);
         }
       }, 2, 2, TimeUnit.SECONDS);
       Runner.Result result;
+      Map<String, String> keys = Map.of();
       try {
-        String agent = Agents.normalize(s(project, "agent"));
-        String exe = new Runner().executable(repo, agent);
-        result = new Runner().execute(agent, exe, repo, ticket, folder, next -> {
+        String agent = Agents.adapter(s(project, "agent")).id();
+        var runner = new Runner();
+        runner.model = s(project, "model");
+        keys = bridge.credentials(agent);
+        runner.keys = keys;
+        String exe = runner.executable(repo, agent);
+        result = runner.execute(agent, exe, repo, ticket, folder, next -> {
           stage.set(next);
           activity.set(phrase(next));
           System.out.println(id + " · " + next + " · " + phrase(next));
@@ -95,7 +121,7 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
         result = new Runner.Result("interrupted", ex.getMessage() == null ? "Worker interrupted." : ex.getMessage());
       } finally { heartbeat.shutdownNow(); }
       String state = result.state().equals("passed") || result.state().equals("interrupted") ? result.state() : "failed";
-      report(bridge, id, run, state, clip(result.note()));
+      report(bridge, id, run, state, clip(Secrets.redact(result.note(), keys.values())));
       remaining--;
     }
   }
@@ -139,20 +165,30 @@ record HostedWorker(String key, Path repo, String host, int limit, boolean watch
     return found.get();
   }
 
-  private void sendHeartbeat(GitLink bridge, String id, String run, String stage, String activity)
+  private void sendHeartbeat(
+      GitLink bridge, String id, String run, String stage, String activity, List<String> live)
       throws Exception {
     String summary = activity == null || activity.isBlank() ? phrase(stage) : activity;
     var latest = bridge.board();
     var args = obj("version", version(latest), "key", key, "tid", id,
         "run", run, "leaseSeconds", 120, "stage", stage, "activity", summary);
+    if (live != null && !live.isEmpty()) args.set("live", JSON.valueToTree(live));
     try {
       bridge.call("heartbeat_ticket", args);
     } catch (IllegalArgumentException ex) {
       String message = ex.getMessage() == null ? "" : ex.getMessage();
       if (!message.contains("Unexpected fields") && !message.contains("Invalid activity")) throw ex;
       args.remove("activity");
+      args.remove("live");
       bridge.call("heartbeat_ticket", args);
     }
+  }
+
+  static List<String> drainLive(java.util.concurrent.ConcurrentLinkedQueue<String> pending) {
+    var out = new ArrayList<String>();
+    String next;
+    while ((next = pending.poll()) != null && out.size() < 80) out.add(next);
+    return out;
   }
 
   static String phrase(String stage) {

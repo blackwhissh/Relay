@@ -9,19 +9,20 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 class Runner {
+  String model = "";
+  Map<String, String> keys = Map.of();
+
   static void run(Path cwd, List<String> args, Path log, String input, int timeout)
+      throws Exception {
+    run(cwd, args, log, input, timeout, Map.of());
+  }
+
+  static void run(
+      Path cwd, List<String> args, Path log, String input, int timeout, Map<String, String> inject)
       throws Exception {
     var pb =
         new ProcessBuilder(args).directory(cwd.toFile()).redirectErrorStream(true);
-    pb.environment()
-        .keySet()
-        .removeIf(
-            k -> {
-              String u = k.toUpperCase(Locale.ROOT);
-              return u.startsWith("RELAY_")
-                  || u.startsWith("GIT_")
-                  || Set.of("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_PAT").contains(u);
-            });
+    sanitize(pb.environment(), inject);
     Path stdin = Files.createTempFile("relay-input", ".txt");
     try {
       Files.writeString(stdin, input);
@@ -57,7 +58,11 @@ class Runner {
               detail = ": " + text.substring(Math.max(0, text.length() - 500));
           } catch (IOException ignored) {
           }
-          throw new IOException(args.getFirst() + " exited with " + process.exitValue() + detail);
+          throw new IOException(
+              args.getFirst()
+                  + " exited with "
+                  + process.exitValue()
+                  + Secrets.redact(detail, inject == null ? List.of() : inject.values()));
         }
       } finally {
         if (process.isAlive()) {
@@ -81,6 +86,48 @@ class Runner {
     }
   }
 
+  static void sanitize(Map<String, String> env, Map<String, String> inject) {
+    var allow = new HashSet<String>();
+    if (inject != null)
+      for (String key : inject.keySet()) allow.add(key.toUpperCase(Locale.ROOT));
+    env.keySet()
+        .removeIf(
+            k -> {
+              String u = k.toUpperCase(Locale.ROOT);
+              if (u.startsWith("RELAY_")
+                  || u.startsWith("GIT_")
+                  || Set.of("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_PAT").contains(u)) return true;
+              if (u.endsWith("_API_KEY") || u.equals("GROK_BUILD_API_KEY")) return !allow.contains(u);
+              return false;
+            });
+    if (inject != null)
+      for (var entry : inject.entrySet())
+        if (entry.getValue() != null && !entry.getValue().isBlank())
+          env.put(entry.getKey(), entry.getValue());
+  }
+
+  boolean hasSecret(String name) {
+    if (Secrets.present(keys.get(name))) return true;
+    if (name.equals("CURSOR_API_KEY") && Secrets.present(keys.get("GROK_BUILD_API_KEY"))) return true;
+    if (Secrets.present(Secrets.env(name))) return true;
+    if (name.equals("CURSOR_API_KEY") && Secrets.present(Secrets.env("GROK_BUILD_API_KEY")))
+      return true;
+    try {
+      Path data = Secrets.dataDir();
+      if (!Files.isDirectory(data)) return false;
+      var secrets = new Secrets(new Store(data));
+      if (Secrets.known(name) && Secrets.present(secrets.get(name))) return true;
+    } catch (IllegalArgumentException ex) {
+      throw ex;
+    } catch (Exception ignored) {
+    }
+    return false;
+  }
+
+  void applyModel(List<String> args) {
+    if (model != null && !model.isBlank()) args.addAll(List.of("--model", model.strip()));
+  }
+
   static String git(Path cwd, String... args) throws Exception {
     var cmd = new ArrayList<>(List.of("git"));
     cmd.addAll(List.of(args));
@@ -94,8 +141,12 @@ class Runner {
     check(
         Files.isSameFile(repo, Path.of(git(repo, "rev-parse", "--show-toplevel"))),
         "Choose the repository root.");
+    // Strip embedded credentials (including insteadOf token rewrites) before matching owner/repo.
     String origin =
-        git(repo, "remote", "get-url", "origin").replaceFirst("/$", "").replaceFirst("\\.git$", "");
+        git(repo, "remote", "get-url", "origin")
+            .replaceFirst("/$", "")
+            .replaceFirst("\\.git$", "")
+            .replaceFirst("(?i)^https://[^/@]+@", "https://");
     check(
         origin.matches(
             "(?i)(https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)"
@@ -156,29 +207,72 @@ class Runner {
             "--output-schema",
             "--output-last-message",
             "--ignore-user-config",
-            "--ephemeral")) check(help.contains(option), "Update Codex CLI. Missing " + option);
+            "--ephemeral",
+            "--json")) check(help.contains(option), "Update Codex CLI. Missing " + option);
+    if (!hasSecret("CODEX_API_KEY")) {
+      try {
+        String status = capture(repo, List.of(exe, "login", "status"), 30).toLowerCase(Locale.ROOT);
+        check(
+            status.contains("logged in") && !status.contains("not logged"),
+            "Codex is not logged in. Set CODEX_API_KEY or run codex login, then retry.");
+      } catch (IOException ex) {
+        throw new IllegalArgumentException(
+            "Codex is not logged in. Set CODEX_API_KEY or run codex login, then retry.");
+      }
+    }
     return exe;
   }
 
   String resolveCursor(Path repo) throws Exception {
-    String exe =
-        System.getenv()
-            .getOrDefault(
-                "CURSOR_EXE",
-                System.getProperty("os.name").startsWith("Windows") ? "agent.cmd" : "agent");
+    boolean windows = System.getProperty("os.name").startsWith("Windows");
+    String exe = System.getenv().getOrDefault("CURSOR_EXE", windows ? "" : "agent");
+    if (exe.isBlank()) exe = windowsCursorExe();
+    Path resolved = resolveOnPath(exe);
+    check(
+        Files.isRegularFile(resolved),
+        "Cursor Agent CLI was not found. Set CURSOR_EXE to the full path of agent"
+            + (windows ? ".exe or agent.cmd." : "."));
+    exe = resolved.toString();
     var launch = cursorProcess(exe);
-    String help = capture(repo, append(launch, "--help"), 30);
+    String help;
+    try {
+      help = capture(repo, append(launch, "--help"), 30);
+    } catch (IOException ex) {
+      throw new IllegalArgumentException(
+          "Cursor Agent CLI was not found. Set CURSOR_EXE to the full path of agent"
+              + (windows ? ".exe or agent.cmd." : "."));
+    }
     check(
         help.contains("-p") || help.toLowerCase(Locale.ROOT).contains("print"),
         "Update Cursor Agent CLI. Missing print mode (-p). Set CURSOR_EXE if needed.");
     check(
         help.contains("--force") || help.contains("--yolo"),
         "Update Cursor Agent CLI. Missing --force. Set CURSOR_EXE if needed.");
-    String status = capture(repo, append(launch, "status"), 30).toLowerCase(Locale.ROOT);
-    check(
-        !status.contains("not logged in") && !status.contains("authentication required"),
-        "Cursor Agent is not logged in. Run agent login, or set CURSOR_API_KEY, then retry.");
+    if (!hasSecret("CURSOR_API_KEY")) {
+      String status = capture(repo, append(launch, "status"), 30).toLowerCase(Locale.ROOT);
+      check(
+          !status.contains("not logged in") && !status.contains("authentication required"),
+          "Cursor Agent is not logged in. Run agent login, or set CURSOR_API_KEY, then retry.");
+    }
     return exe;
+  }
+
+  static String windowsCursorExe() {
+    for (String name : List.of("agent.exe", "agent.cmd", "agent")) {
+      Path found = findOnPath(name);
+      if (found != null) return found.toString();
+    }
+    return "agent.cmd";
+  }
+
+  static Path findOnPath(String exe) {
+    String path = System.getenv().getOrDefault("PATH", "");
+    for (String directory : path.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+      if (directory.isBlank()) continue;
+      Path candidate = Path.of(directory.replace("\"", "")).resolve(exe);
+      if (Files.isRegularFile(candidate)) return candidate.toAbsolutePath().normalize();
+    }
+    return null;
   }
 
   void invoke(String exe, Path checkout, String prompt, Path output, Path schema) throws Exception {
@@ -209,13 +303,16 @@ class Runner {
                 "--output-last-message",
                 output.toString()));
     if (schema != null) args.addAll(List.of("--output-schema", schema.toString()));
+    args.add("--json");
+    applyModel(args);
     args.add("-");
     run(
         checkout,
         args,
         output.resolveSibling(schema == null ? "implementation.log" : "review.log"),
         prompt,
-        1800);
+        1800,
+        keys);
   }
 
   void invokeCursor(String exe, Path checkout, String prompt, Path output, Path schema)
@@ -224,17 +321,13 @@ class Runner {
     // PowerShell shim treats a bare dash as an invalid parameter name.
     // stream-json emits live NDJSON so the worker can show short progress on the board.
     var args = new ArrayList<>(cursorProcess(exe));
-    args.addAll(
-        List.of(
-            "-p",
-            "--force",
-            "--trust",
-            "--workspace",
-            checkout.toAbsolutePath().toString(),
-            "--output-format",
-            "stream-json"));
+    args.addAll(List.of("-p", "--trust", "--workspace", checkout.toAbsolutePath().toString()));
+    if (schema == null) args.add("--force");
+    else args.addAll(List.of("--mode", "ask"));
+    args.addAll(List.of("--output-format", "stream-json"));
+    applyModel(args);
     Path log = output.resolveSibling(schema == null ? "implementation.log" : "review.log");
-    run(checkout, args, log, prompt, 1800);
+    run(checkout, args, log, prompt, 1800, keys);
     String raw = Files.readString(log).strip();
     if (schema != null) Files.writeString(output, parseReview(raw).toString());
     else Files.writeString(output, cursorResultText(raw));
@@ -368,11 +461,14 @@ class Runner {
       String why = noChangesHint(folder.resolve("implementation.log"), folder.resolve("implementation.txt"));
       return new Result("error", why);
     }
+    String afterImplement = worktreeFingerprint(code);
     Path schema = folder.resolve("schema.json"), review = folder.resolve("review.json");
     Files.writeString(schema, resource("review").toString());
     String reviewPrompt = rules + reviewInstructions() + brief + adapter.reviewHint(resource("review"));
     stage.accept("Reviewing");
     invoke(adapter.id(), exe, code, reviewPrompt, review, schema);
+    if (!git(code, "rev-parse", "HEAD").equals(base) || !worktreeFingerprint(code).equals(afterImplement))
+      return new Result("failed", "Review modified the working tree.");
     var result = parseReview(Files.readString(review));
     String evidence = result.path("evidence").isTextual() ? s(result, "evidence").strip() : "";
     // tests_run is owner-facing evidence; docs-only passes may honestly set it false.
@@ -452,6 +548,23 @@ class Runner {
 
   Result execute(String exe, Path repo, JsonNode ticket, Path folder) throws Exception {
     return execute("Codex", exe, repo, ticket, folder);
+  }
+
+  /** Status plus content hashes so a review cannot rewrite an already-dirty file unnoticed. */
+  static String worktreeFingerprint(Path code) throws Exception {
+    var out = new StringBuilder(git(code, "status", "--porcelain"));
+    out.append('\n').append(git(code, "diff", "--no-ext-diff"));
+    try (var walk = Files.walk(code)) {
+      for (Path file : walk.filter(Files::isRegularFile).sorted().toList()) {
+        Path relative = code.relativize(file);
+        if (relative.getNameCount() > 0 && relative.getName(0).toString().equals(".git")) continue;
+        out.append('\n')
+            .append(relative.toString().replace('\\', '/'))
+            .append(':')
+            .append(HexFormat.of().formatHex(Files.readAllBytes(file)));
+      }
+    }
+    return out.toString();
   }
 
   /**
