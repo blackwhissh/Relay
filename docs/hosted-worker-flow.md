@@ -1,6 +1,6 @@
 # Hosted dashboard and local worker
 
-Advanced / optional worker path. Prefer Cursor Cloud Agents for day-to-day implementation; the board UI no longer exposes Run Agent or batch queue (see [cloud-agents.md](cloud-agents.md)).
+Local worker path for projects whose Worker location is Local. The hosted board starts work with **Run Agent** (see [cloud-agents.md](cloud-agents.md)). Cloud projects use the cloud worker instead.
 
 Relay uses one hosted board and can keep unattended code execution on the trusted computer that owns the checkout.
 

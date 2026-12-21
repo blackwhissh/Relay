@@ -41,7 +41,7 @@ A ticket is ready for Agent mode only if a fresh clone + this file are enough:
 
 ## Interactive Cloud Agents (owner)
 
-For Cursor Cloud Agents with the hosted board, follow [docs/cloud-agents.md](docs/cloud-agents.md): this repo’s home agent is the **Relay administrator**; each other product repo gets its own long-lived agent. The board has **no AI chat** and **no Run Agent** control. Optional unattended workers are advanced-only — do not claim the same ticket in a chat and on a worker.
+For the hosted board, follow [docs/cloud-agents.md](docs/cloud-agents.md): this repo’s home agent is the **Relay administrator**; each other product repo gets its own long-lived agent. The board has **no AI chat**. Owners can start work with **Run Agent**. Do not claim the same ticket in a chat and on a worker.
 
 ## Adding another agent CLI
 

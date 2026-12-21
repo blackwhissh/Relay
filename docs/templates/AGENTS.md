@@ -27,7 +27,7 @@ Ready for Agent mode only if a fresh clone + this file are enough: one outcome, 
 
 ## Interactive Cloud Agents
 
-Give this repository one long-lived Cursor Cloud Agent (environment scoped to this repo). Use the Relay board for tickets; copy the agent brief and implement in that chat. The Relay site has no AI chat and does not start workers. Do not share one Cloud Agent across unrelated product repos.
+Give this repository one long-lived Cursor Cloud Agent (environment scoped to this repo). Use the Relay board for tickets. Start work with **Run Agent**, or copy the agent brief and implement in that chat. The Relay site has no AI chat. Do not share one Cloud Agent across unrelated product repos.
 
 ## Project-specific notes
 

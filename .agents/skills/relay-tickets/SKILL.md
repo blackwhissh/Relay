@@ -29,20 +29,20 @@ Worker runs are **fresh sessions** (no prior chat). If a new agent could not fin
 
 When creating tickets for unattended Local/Cloud workers: put facts in the ticket or repo; name file paths; keep criteria checkout-verifiable. Do not assume Cursor vs Codex memory or this chat.
 
-## Cloud Agents vs optional workers
+## Run Agent vs Cloud Agent chats
 
 Owner operating model (see `docs/cloud-agents.md`):
 
 - **Relay administrator** — one long-lived Cursor Cloud Agent on the Relay repository.
 - **Product agents** — one long-lived Cloud Agent per product GitHub repository.
-- **Board** — plans, status, Review → Done. **No AI chat on the site. No Run Agent / queue-from-UI.**
-- **Worker CLI** — advanced project setting for HostedWorker / CloudWorker / RunQueue only. Not a ticket field and not the Cloud Agent chat. Do not invent ticket modes named after agents.
+- **Board** — plans, **Run Agent**, status, Review → Done. **No AI chat on the site.**
+- **Worker CLI / location** — what **Run Agent** starts. Not a ticket field. Do not invent ticket modes named after agents.
 
-Default path: write tickets on the board, implement in a Cloud Agent chat. Do **not** call `queue_tickets` unless the owner explicitly wants an unattended worker and has confirmed one is online. If a ticket is already queued and the owner will work it in chat, call `cancel_queued` first.
+Default path: write tickets on the board and let the owner click **Run Agent**, or implement in a Cloud Agent chat when the owner asks. Call `queue_tickets` only when the owner wants a worker to claim the tickets. If a ticket is already queued and the owner will work it in chat, call `cancel_queued` first.
 
 ## Auto-queue
 
-Leave `autoQueue` off unless the owner asked. On **Local** projects only, it can queue ready Agent To dos for a running worker. Manual tickets are never auto-queued. Do not mark tickets Done from a worker. The website no longer exposes Run Agent or batch queue controls.
+Leave `autoQueue` off unless the owner asked. On **Local** projects only, it can queue ready Agent To dos for a running worker. Manual tickets are never auto-queued. Do not mark tickets Done from a worker. The website **Run Agent** control queues one ticket or a selected batch.
 
 ## Ticket quality checklist
 
@@ -62,7 +62,7 @@ Before `save_ticket` / queue, every Agent ticket should pass:
 2. Break the request into small outcomes that pass the checklist above. Use a due date or cycle only when the user supplied one or the project plan establishes it. Do not invent dates.
 3. Set work type when creating tickets from a plan or request. Use `mode: Agent` for scoped implementation or documentation work with a testable outcome. Use `mode: Manual` when the work needs a person's decision, credentials, account access, external approval, or a physical action. Prefer omitting `mode` only when you want the server’s keyword classifier; otherwise set it explicitly. Explain the reason when the classification is ambiguous. The owner can change work type later in the UI or via `save_ticket`.
 4. Link dependencies with ticket IDs. Put an external waiting condition in `blocker`. Avoid circular dependencies and duplicates. Keep project context in the project plan and ticket-specific context in tickets.
-5. Create or update tickets with `save_ticket`. Summarize the resulting IDs, priority, readiness, and any missing decision. Do not queue tickets unless the user explicitly asks for an unattended worker.
+5. Create or update tickets with `save_ticket`. Summarize the resulting IDs, priority, readiness, and any missing decision. Queue tickets only when the owner asks to run them.
 
 ## Work on selected tickets
 
@@ -75,7 +75,7 @@ Before `save_ticket` / queue, every Agent ticket should pass:
 
 ## Multiple tickets
 
-When the user selects several tickets, report the intended order and implement them in Cloud Agent chats (or this checkout) within the requested scope. Keep any unattended worker queue clear of those tickets. Only call `queue_tickets` when the owner explicitly wants a connected worker to claim them.
+When the user selects several tickets, report the intended order and implement them in Cloud Agent chats (or this checkout) within the requested scope, unless they asked to **Run Agent**. Keep the worker queue clear of tickets you are implementing in chat. Call `queue_tickets` when the owner wants a connected worker to claim them.
 
 Use `request_git` when the user explicitly asks for a Pull or Push on a project whose local Git helper is online. The helper uses its fixed linked checkout and reports the result to the hosted board. A queued request waits for the helper if the computer is offline.
 

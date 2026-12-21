@@ -1,8 +1,8 @@
 # Cloud worker
 
-Advanced / optional. Day-to-day work uses Cursor Cloud Agents; the board UI does not start workers (see [cloud-agents.md](cloud-agents.md)).
+The hosted board starts Cloud jobs with **Run Agent**. See [cloud-agents.md](cloud-agents.md).
 
-To use the server worker: under project settings → **Optional unattended workers**, set **Worker location** to Cloud and **Worker CLI** to Codex or Cursor. Queue tickets via MCP or Auto-queue (not the website). The supervisor checks for new work every four seconds and claims one job at a time. Local Git Pull and Push still use the helper on the computer with the linked checkout.
+Set **Worker location** to Cloud and **Worker CLI** to Codex or Cursor. **Run Agent** queues the ticket. The supervisor checks for new work every four seconds and claims one job at a time. MCP and Auto-queue can still queue tickets. Local Git Pull and Push still use the helper on the computer with the linked checkout.
 
 Saved dashboard keys are preferred. Cursor accepts vault `CURSOR_API_KEY`, then `CURSOR_API_KEY` / `GROK_BUILD_API_KEY` in `/opt/relay/relay.env`. Codex accepts vault or env `CODEX_API_KEY` (`codex exec` does not use `OPENAI_API_KEY`) and falls back to device-auth `auth/auth.json`. Optional project **Model** wins over `CURSOR_AGENT_MODEL`. Extra CLIs (Claude Code, Gemini CLI) are the next slice.
 

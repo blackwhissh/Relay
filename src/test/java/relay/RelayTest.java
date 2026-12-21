@@ -637,17 +637,21 @@ class RelayTest {
   }
 
   @Test
-  void boardUiUsesCloudAgentsNotRunAgent() throws Exception {
+  void boardUiCanRunAgentWithoutEmbeddedChat() throws Exception {
     String js = Files.readString(Path.of("ui/app.js"));
     assertTrue(js.contains("Copy brief for Cloud Agent"));
     assertTrue(js.contains("Optional unattended workers (advanced)"));
     assertTrue(js.contains("This site has no AI chat"));
-    assertFalse(js.contains("Run Agent"));
-    assertFalse(js.contains("data-act=\"run:"));
-    assertFalse(js.contains("data-act=\"enqueue\""));
-    assertFalse(js.contains("Select tickets"));
+    assertTrue(js.contains("Run Agent"));
+    assertTrue(js.contains("data-act=\"run:"));
+    assertTrue(js.contains("data-act=\"enqueue\""));
+    assertTrue(js.contains("Select tickets"));
+    assertTrue(js.contains("Agent ticket checklist"));
+    assertTrue(js.contains("Issue: ${t.issueUrl}"));
     assertTrue(Files.isRegularFile(Path.of("docs/cloud-agents.md")));
-    assertTrue(Files.readString(Path.of("docs/cloud-agents.md")).contains("No AI chat in the Relay website"));
+    String docs = Files.readString(Path.of("docs/cloud-agents.md"));
+    assertTrue(docs.contains("No AI chat in the Relay website"));
+    assertTrue(docs.contains("Run Agent"));
   }
 
   @Test
