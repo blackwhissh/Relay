@@ -12,7 +12,9 @@ Workers for every preferred agent read root `AGENTS.md` (when present) for proje
 
 On the project board, open **Agent activity** to see queued and running tickets. The panel shows the ticket, stage, worker name, latest command or file-change event, and last update. **Open ticket** opens the same run in its ticket. The activity panel refreshes while it is visible. After a run, select **Recent results → View result** to read the review evidence. A failed or interrupted run moves to Review so the owner can inspect it.
 
-The server clones the linked repository’s default branch for each run. The preferred agent edits the isolated checkout. A separate reviewer opens the implementation read-only and can test a temporary copy. A passing review triggers publication to `relay/<ticket>-<run>` and a draft PR. The owner decides whether to merge. Configure commit authorship with RELAY_COMMIT_NAME and RELAY_COMMIT_EMAIL on the worker service. The default identity is Relay <relay@localhost>.
+The server keeps a bare mirror of each linked repository under `/opt/relay-cloud/mirrors/<owner>_<repo>.git` (or `$RELAY_CLOUD_ROOT/mirrors`). The first job clones that mirror from GitHub; later jobs fetch the mirror and make a depth-1 checkout from the local copy. Delete a mirror directory to force a fresh download. Clear every cache with `rm -rf /opt/relay-cloud/mirrors`.
+
+The preferred agent edits the isolated checkout. A separate reviewer opens the implementation read-only and can test a temporary copy. A passing review triggers publication to `relay/<ticket>-<run>` and a draft PR. The owner decides whether to merge. Configure commit authorship with RELAY_COMMIT_NAME and RELAY_COMMIT_EMAIL on the worker service. The default identity is Relay <relay@localhost>.
 
 ## Server setup
 

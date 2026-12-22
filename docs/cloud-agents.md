@@ -33,7 +33,7 @@ Owner operating model for the hosted Relay board. The website is a **board**: pl
 
 `RunQueue.cmd`, `StartHostedWorker.cmd`, and CloudWorker claim tickets queued by **Run Agent**, MCP, or Auto-queue.
 
-- Leave **Auto-queue** off unless you want every ready Local Agent ticket queued automatically.
+- Leave **Auto-queue** off unless you want every ready Agent ticket queued automatically on a Local or Cloud project.
 - Cloud **Run Agent** needs the hosted cloud worker online and Cursor or Codex credentials on the server or in the dashboard vault.
 
 See [hosted-worker-flow.md](hosted-worker-flow.md) and [cloud-worker.md](cloud-worker.md).

@@ -4,6 +4,7 @@ import static relay.Json.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.channels.FileChannel;
 import java.nio.file.*;
 import java.time.*;
 import java.util.*;
@@ -195,7 +196,7 @@ class CloudWorker {
     }, 10, 10, TimeUnit.SECONDS);
     try {
       Path source = folder.resolve("source");
-      trustedGit(folder, "clone", "--depth", "1", "https://github.com/" + repoName + ".git", source.toString());
+      cloneCheckout(repoName, source);
       String base = Runner.git(source, "rev-parse", "HEAD");
       saved.put("base", base);
       Path job = folder.resolve("job");
@@ -310,6 +311,54 @@ class CloudWorker {
       catch (Exception ignored) { /* Finished transient units have already been collected. */ }
     }
   }
+  static String mirrorKey(String repo) {
+    check(repo != null && repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"), "Invalid repository");
+    return repo.replace('/', '_') + ".git";
+  }
+
+  void cloneCheckout(String repo, Path dest) throws Exception {
+    cloneWithMirror(root, "https://github.com/" + repo + ".git", repo, dest, true);
+  }
+
+  /** Keep a per-repo bare mirror, then clone a fresh depth-1 checkout from that local mirror. */
+  static void cloneWithMirror(Path root, String remote, String repo, Path dest, boolean trusted)
+      throws Exception {
+    Path mirrors = root.resolve("mirrors");
+    Files.createDirectories(mirrors);
+    String key = mirrorKey(repo);
+    Path mirror = mirrors.resolve(key);
+    Path lock = mirrors.resolve(key + ".lock");
+    try (var channel = FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        var held = channel.lock()) {
+      if (!Files.isDirectory(mirror)) {
+        mirrorGit(mirrors, trusted, "clone", "--mirror", remote, key);
+      } else {
+        try {
+          mirrorGit(mirror, trusted, "fetch", "--prune", "origin");
+        } catch (Exception ex) {
+          // A missing or corrupt mirror should not block the first recovery clone.
+          deleteTree(mirror);
+          mirrorGit(mirrors, trusted, "clone", "--mirror", remote, key);
+        }
+      }
+      if (Files.exists(dest)) deleteTree(dest);
+      Runner.git(mirrors, "clone", "--depth", "1", mirror.toString(), dest.toAbsolutePath().toString());
+    }
+  }
+
+  static void mirrorGit(Path cwd, boolean trusted, String... args) throws Exception {
+    if (trusted) trustedGit(cwd, args);
+    else Runner.git(cwd, args);
+  }
+
+  static void deleteTree(Path root) throws Exception {
+    if (!Files.exists(root)) return;
+    try (var walk = Files.walk(root)) {
+      var files = walk.sorted(Comparator.reverseOrder()).toList();
+      for (Path file : files) Files.deleteIfExists(file);
+    }
+  }
+
   // The trusted supervisor owns GitHub credentials. They are never mounted in a job container.
   static void trustedGit(Path cwd, String... args) throws Exception {
     var command = new ArrayList<>(List.of("git", "-c", "credential.helper=", "-c",

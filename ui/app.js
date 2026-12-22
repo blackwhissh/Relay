@@ -363,8 +363,8 @@ function projectForm(p={}){
   <div class="footnote">Run Agent uses this CLI and location. Cloud jobs run on the hosted worker. Local jobs wait until the computer worker is online.</div>
   </div>
   <details class="stack"><summary>Optional unattended workers (advanced)</summary>
-  <label class="check"><input type="checkbox" name="autoQueue" ${p.autoQueue?'checked':''}>Auto-queue ready Agent tickets (Local only)</label>
-  <div class="footnote">Leave Auto-queue off unless you want every ready Agent To do queued for a running Local worker.</div>
+  <label class="check"><input type="checkbox" name="autoQueue" ${p.autoQueue?'checked':''}>Auto-queue ready Agent tickets</label>
+  <div class="footnote">Leave Auto-queue off unless you want every ready Agent To do queued for a running Local or Cloud worker.</div>
   </details>
   <button class="primary">${p.key?'Save project':'Create project'}</button></form>`)
 }
@@ -387,13 +387,19 @@ function ticketForm(t={},index=0){
   ${field('External blocker','blocker',t.blocker,'maxlength="350" placeholder="None"')}</div>
   ${deps.length?`<details ${t.depends?.length?'open':''}><summary>Blocked by other tickets (${t.depends?.length||0})</summary><div class="checklist">${deps.map(x=>`<label class="check"><input type="checkbox" name="depends" value="${x.id}" ${t.depends?.includes(x.id)?'checked':''}>${esc(x.id+' · '+x.title)}</label>`).join('')}</div></details>`:''}
   ${area('Acceptance criteria','criteria',t.criteria,'maxlength="3000" placeholder="What must pass? Required for Agent tickets."')}
-  ${locked?'':'<div id="suggest" class="footnote"></div><div class="note checklist-note"><strong>Agent ticket checklist</strong><ul><li>One outcome a reviewer can accept on its own</li><li>Concrete files or packages when known</li><li>Criteria a fresh checkout can verify</li><li>Self-contained: no “as we discussed”</li><li>Depends and blockers set; Manual for credentials or approvals</li></ul></div>'}
+  ${locked?'':`<div id="suggest" class="footnote"></div><div id="mode-hint" class="note checklist-note"${(t.mode||'Manual')==='Agent'?'':' hidden'}><strong>Agent ticket checklist</strong><ul><li>One outcome a reviewer can accept on its own</li><li>Concrete files or packages when known</li><li>Criteria a fresh checkout can verify</li><li>Self-contained: no “as we discussed”</li><li>Depends and blockers set; Manual for credentials or approvals</li></ul></div>`}
   <div><div class="split"><h3>Steps</h3>${cmd('step',icon('add')+'Add step')}</div><div class="steps">${(t.steps||[]).map(step).join('')}</div></div>
   ${p.repo?field('GitHub commit SHA '+(ci?' · '+esc(ci):''),'sha',t.sha,'pattern="[0-9a-f]{40}" placeholder="Optional full 40-character hash"'):''}
   ${!locked?'<button class="primary">'+(t.id?'Save changes':'Create ticket')+'</button>':''}</fieldset></form>
   ${t.id?`<div class="divider stack row wrap">${t.mode==='Agent'&&!locked?runControl(p,t):''}${t.mode==='Agent'?cmd('copy:'+t.id,'Copy brief for Cloud Agent','line'):''}</div><div class="stack"><h3>Comments · ${t.comments.length}</h3>${t.comments.map(c=>`<div class="comment"><small>You · ${when(c.at)}</small><p>${esc(c.text)}</p></div>`).join('')}<form id="comment" data-tid="${t.id}" class="stack">${area('Add comment','text','','required maxlength="2000"')}<button class="line">Add comment</button></form></div>`:''}`)
   suggest()
+  modeHint()
   if(t.job==='running')refreshLiveFeeds()
+}
+function modeHint(){
+  const form=$('#ticket'),box=$('#mode-hint')
+  if(!form||!box)return
+  box.hidden=form.elements.mode.value!=='Agent'
 }
 function suggestedMode(f){
   const text=f.get('title')+' '+f.get('description')+' '+f.get('criteria')+' '+f.get('blocker')
@@ -488,7 +494,7 @@ document.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target
 document.addEventListener('input',e=>{if(e.target.closest('#ticket'))suggest()})
 document.addEventListener('change',e=>{
   if(e.target.id==='cycle'){cycle=e.target.value;render()}
-  if(e.target.matches('#ticket select[name=mode]')){modeTouched=true;suggest()}
+  if(e.target.matches('#ticket select[name=mode]')){modeTouched=true;suggest();modeHint()}
 })
 document.addEventListener('keydown',e=>{
   if(e.target.classList.contains('ticket')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}
@@ -509,7 +515,7 @@ document.addEventListener('click',async e=>{
         toast(k+' moved to '+target)
         break
       }
-      case 'applymode':$('#ticket select[name=mode]').value=k;modeTouched=true;suggest();break
+      case 'applymode':$('#ticket select[name=mode]').value=k;modeTouched=true;suggest();modeHint();break
       case 'run':{
         const t=find(k)
         if(!t||t.mode!=='Agent')break

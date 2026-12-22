@@ -42,7 +42,7 @@ Default path: write tickets on the board and let the owner click **Run Agent**, 
 
 ## Auto-queue
 
-Leave `autoQueue` off unless the owner asked. On **Local** projects only, it can queue ready Agent To dos for a running worker. Manual tickets are never auto-queued. Do not mark tickets Done from a worker. The website **Run Agent** control queues one ticket or a selected batch.
+Leave `autoQueue` off unless the owner asked. On Local or Cloud projects, it can queue ready Agent To dos for a running worker. Manual tickets are never auto-queued. Do not mark tickets Done from a worker. The website **Run Agent** control queues one ticket or a selected batch.
 
 ## Ticket quality checklist
 

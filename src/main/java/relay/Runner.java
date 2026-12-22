@@ -448,6 +448,7 @@ class Runner {
     String brief = "\n" + pick(ticket, "id title description steps criteria");
     String rules = workerRules();
     stage.accept("Implementing");
+    long implementStarted = System.nanoTime();
     invoke(
         adapter.id(),
         exe,
@@ -455,25 +456,44 @@ class Runner {
         rules + implementInstructions() + brief,
         folder.resolve("implementation.txt"),
         null);
+    long implementSec = elapsedSeconds(implementStarted);
     if (!git(code, "rev-parse", "HEAD").equals(base))
-      return new Result("error", "HEAD changed during implementation. Inspect the checkout.");
+      return timed("error", "HEAD changed during implementation. Inspect the checkout.", implementSec, null);
     if (git(code, "status", "--porcelain").isEmpty()) {
       String why = noChangesHint(folder.resolve("implementation.log"), folder.resolve("implementation.txt"));
-      return new Result("error", why);
+      return timed("error", why, implementSec, null);
     }
     String afterImplement = worktreeFingerprint(code);
     Path schema = folder.resolve("schema.json"), review = folder.resolve("review.json");
     Files.writeString(schema, resource("review").toString());
     String reviewPrompt = rules + reviewInstructions() + brief + adapter.reviewHint(resource("review"));
     stage.accept("Reviewing");
+    long reviewStarted = System.nanoTime();
     invoke(adapter.id(), exe, code, reviewPrompt, review, schema);
+    long reviewSec = elapsedSeconds(reviewStarted);
     if (!git(code, "rev-parse", "HEAD").equals(base) || !worktreeFingerprint(code).equals(afterImplement))
-      return new Result("failed", "Review modified the working tree.");
+      return timed("failed", "Review modified the working tree.", implementSec, reviewSec);
     var result = parseReview(Files.readString(review));
     String evidence = result.path("evidence").isTextual() ? s(result, "evidence").strip() : "";
     // tests_run is owner-facing evidence; docs-only passes may honestly set it false.
     boolean passed = s(result, "verdict").equals("pass") && !evidence.isEmpty();
-    return new Result(passed ? "passed" : "failed", ownerNote(evidence));
+    return timed(passed ? "passed" : "failed", ownerNote(evidence), implementSec, reviewSec);
+  }
+
+  static long elapsedSeconds(long startedNanos) {
+    return Math.max(0, (System.nanoTime() - startedNanos) / 1_000_000_000L);
+  }
+
+  static String stageTimings(long implementSec, Long reviewSec) {
+    return reviewSec == null
+        ? "Stages: implement " + implementSec + "s"
+        : "Stages: implement " + implementSec + "s, review " + reviewSec + "s";
+  }
+
+  static Result timed(String state, String note, long implementSec, Long reviewSec) {
+    String text = (note == null ? "" : note.strip());
+    String line = stageTimings(implementSec, reviewSec);
+    return new Result(state, ownerNote(text.isEmpty() ? line : text + "\n" + line));
   }
 
   /**
@@ -517,9 +537,16 @@ class Runner {
       try {
         String raw = Files.readString(log);
         String lower = raw.toLowerCase(Locale.ROOT);
-        if (lower.contains("out of usage") || lower.contains("actionrequirederror"))
+        if (lower.contains("out of usage")
+            || lower.contains("actionrequirederror")
+            || lower.contains("usage limit")
+            || lower.contains("increase limits"))
           return "Agent made no changes (usage limit or plan blocked the model). Switch model or raise limits, then retry.";
-        if (lower.contains("authentication required") || lower.contains("not logged in"))
+        if (lower.contains("authentication required")
+            || lower.contains("not logged in")
+            || lower.contains("unauthorized")
+            || lower.contains("invalid api key")
+            || lower.contains("auth required"))
           return "Agent made no changes (authentication failed). Check CURSOR_API_KEY / login, then retry.";
       } catch (Exception ignored) {
         // Fall through to the generic note.

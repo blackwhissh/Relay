@@ -81,7 +81,7 @@
         "execution": { "type": "string" },
         "repo": { "type": "string" },
         "sync": { "type": "boolean" },
-        "autoQueue": { "type": "boolean", "description": "When true on a Local project, ready Agent tickets are queued automatically." },
+        "autoQueue": { "type": "boolean", "description": "When true on a Local or Cloud project, ready Agent tickets are queued automatically." },
         "model": { "type": "string", "description": "Optional model name passed to the worker CLI. Not a credential." }
       },
       "required": ["version", "key"],

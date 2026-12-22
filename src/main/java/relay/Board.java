@@ -105,11 +105,12 @@ class Board {
     return s(t, "criteria").isBlank() ? "Add acceptance criteria first" : "";
   }
 
-  /** Auto-queue is Local-only until cloud execution is approved (RL-12). */
+  /** Auto-queue may run on Local or Cloud when the owner turns it on. Sample projects stay out. */
   static boolean autoQueueEnabled(JsonNode p) {
+    String execution = s(p, "execution");
     return flag(p, "autoQueue")
         && !flag(p, "sample")
-        && s(p, "execution").equals("Local");
+        && (execution.equals("Local") || execution.equals("Cloud"));
   }
 
   static int runningCount(JsonNode p) {

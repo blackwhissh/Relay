@@ -191,6 +191,28 @@ class CloudWorkerTest {
     assertTrue(script.contains("rm -f \"$job/../cursor.env\" \"$job/../codex.env\""));
   }
 
+  @Test void mirrorCloneWorksColdThenWarmWithoutTheOrigin() throws Exception {
+    Path origin = Files.createDirectory(temp.resolve("origin"));
+    Runner.git(origin, "init");
+    Files.writeString(origin.resolve("readme.txt"), "one");
+    Runner.git(origin, "add", "readme.txt");
+    Runner.git(origin, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-m", "first");
+    Path first = temp.resolve("clone-one");
+    CloudWorker.cloneWithMirror(worker.root, origin.toAbsolutePath().toString(), "owner/repo", first, false);
+    assertEquals("one", Files.readString(first.resolve("readme.txt")));
+    Path mirror = worker.root.resolve("mirrors").resolve("owner_repo.git");
+    assertTrue(Files.isDirectory(mirror));
+
+    Files.writeString(origin.resolve("readme.txt"), "two");
+    Runner.git(origin, "add", "readme.txt");
+    Runner.git(origin, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-m", "second");
+    Path second = temp.resolve("clone-two");
+    CloudWorker.cloneWithMirror(worker.root, origin.toAbsolutePath().toString(), "owner/repo", second, false);
+    assertEquals("two", Files.readString(second.resolve("readme.txt")));
+    String remote = Runner.git(second, "remote", "get-url", "origin");
+    assertTrue(remote.replace('\\', '/').contains("mirrors/owner_repo.git"));
+  }
+
   @Test void cursorPreferredCloudProjectDoesNotReportUnsupportedAgent() throws Exception {
     store.modify(null, b -> Board.action(b, obj("op", "project", "key", "PR", "values", obj("agent", "Cursor"))));
     Files.createDirectories(worker.root.resolve("auth/cursor"));

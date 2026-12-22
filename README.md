@@ -29,7 +29,7 @@ Stop the old dashboard, workers and MCP clients and back up the private data fol
 - **Run Agent** — website start. It queues the ticket for the project worker. Confirm the dialog before the job uses CLI allowance.
 - **Cloud Agents (interactive)** — alternative path: copy the brief into the product’s Cursor Cloud Agent, or the Relay administrator for RL work. See [docs/cloud-agents.md](docs/cloud-agents.md). Do not add an embedded AI chat to the website. Do not start the same ticket in a chat while it is queued.
 - **Work type** is per ticket: Manual or Agent. Omitting `mode` on create lets the server classify from title, description and criteria. An explicit `mode` always wins. Legacy ticket values of `Codex` are treated as Agent.
-- **Worker CLI / location** choose what **Run Agent** starts. **Auto-queue** stays under advanced settings and is Local only.
+- **Worker CLI / location** choose what **Run Agent** starts. **Auto-queue** stays under advanced settings and can queue ready tickets on Local or Cloud projects.
 
 ## Working from Codex or Cursor
 

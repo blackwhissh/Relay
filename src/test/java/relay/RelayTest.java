@@ -163,7 +163,38 @@ class RelayTest {
     Files.writeString(
         log, "ActionRequiredError: Increase limits\nYou're out of usage. Switch to Auto\n");
     assertTrue(Runner.noChangesHint(log).contains("usage limit"));
+    Path auth = temp.resolve("auth.log");
+    Files.writeString(auth, "Error: authentication required\nnot logged in\n");
+    assertTrue(Runner.noChangesHint(auth).contains("authentication failed"));
     assertTrue(Runner.noChangesHint(temp.resolve("missing.txt")).contains("No working-tree changes"));
+    assertEquals("Stages: implement 52s, review 81s", Runner.stageTimings(52, 81L));
+    assertEquals("Stages: implement 4s", Runner.stageTimings(4, null));
+    assertFalse(Runner.stageTimings(4, 5L).contains("/") || Runner.stageTimings(4, 5L).contains("\\"));
+  }
+
+  @Test
+  void implementUsageFailureSkipsReviewAndRecordsStageTime() throws Exception {
+    Path repo = Files.createDirectory(temp.resolve("usage-source"));
+    Runner.git(repo, "init");
+    Files.writeString(repo.resolve("a.txt"), "initial");
+    Runner.git(repo, "add", "a.txt");
+    Runner.git(repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture");
+    var stages = new java.util.ArrayList<String>();
+    var runner =
+        new Runner() {
+          @Override
+          void invoke(String exe, Path code, String prompt, Path out, Path schema) throws Exception {
+            if (schema != null) throw new AssertionError("Review must not start after a usage failure");
+            Files.writeString(out, "ActionRequiredError: Increase limits\nYou're out of usage.\n");
+          }
+        };
+    Path folder = temp.resolve("usage-run");
+    var result = runner.execute("Codex", "stub", repo, obj("id", "PR-1"), folder, stages::add);
+    assertEquals("error", result.state());
+    assertTrue(result.note().contains("usage limit"));
+    assertTrue(result.note().contains("Stages: implement "));
+    assertFalse(result.note().contains("review "));
+    assertEquals(List.of("Implementing"), stages);
   }
 
   @Test
@@ -557,7 +588,12 @@ class RelayTest {
         "ticket",
         "",
         obj("title", "Cloud only agent", "criteria", "ok", "mode", "Agent", "priority", "Medium"));
-    assertEquals("", s(ticket(p(), "PR-5"), "job"));
+    assertEquals("queued", s(ticket(p(), "PR-5"), "job"));
+    change(
+        "ticket",
+        "",
+        obj("title", "Cloud manual", "criteria", "Owner confirms", "mode", "Manual"));
+    assertEquals("", s(ticket(p(), "PR-6"), "job"));
     change("project", "", obj("execution", "Local", "autoQueue", true));
     assertEquals("queued", s(ticket(p(), "PR-5"), "job"));
 
@@ -647,6 +683,10 @@ class RelayTest {
     assertTrue(js.contains("data-act=\"enqueue\""));
     assertTrue(js.contains("Select tickets"));
     assertTrue(js.contains("Agent ticket checklist"));
+    assertTrue(js.contains("id=\"mode-hint\""));
+    assertTrue(js.contains("box.hidden=form.elements.mode.value!=='Agent'"));
+    assertTrue(js.contains("Local or Cloud worker"));
+    assertFalse(js.contains("Local only"));
     assertTrue(js.contains("Issue: ${t.issueUrl}"));
     assertTrue(Files.isRegularFile(Path.of("docs/cloud-agents.md")));
     String docs = Files.readString(Path.of("docs/cloud-agents.md"));
@@ -923,6 +963,8 @@ class RelayTest {
     };
     var result = runner.execute("Codex", "stub", repo, obj("id", "PR-1"), folder, stages::add);
     assertEquals("passed", result.state());
+    assertTrue(result.note().contains("Stages: implement "));
+    assertTrue(result.note().contains("review "));
     assertEquals(List.of("Implementing", "Reviewing"), stages);
     assertTrue(Files.isRegularFile(folder.resolve("implementation.txt")));
     assertTrue(Files.isRegularFile(folder.resolve("review.json")));
